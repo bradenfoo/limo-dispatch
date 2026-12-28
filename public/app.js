@@ -594,29 +594,31 @@ async function renderDriverCombined() {
 
 function linkifyScheduleText(text) {
   if (!text) return '';
-  // Escape HTML first
+
+  // Escape HTML
   let html = text
     .replace(/&/g, '&')
     .replace(/</g, '<')
-    .replace(/>/g, '>');
+    .replace(/>/g, '>')
+    .replace(/"/g, '"');
 
-  // Flight numbers (e.g. SQ831, SQ 831, SQ-831)
-  html = html.replace(/\b([A-Z]{2}\s?-?\s?\d{2,4})\b/gi, (match) => {
-    const clean = match.replace(/\s|-/g, '').toUpperCase();
-    return `<a href="https://www.google.com/search?q=${encodeURIComponent(clean + ' flight status')}" target="_blank" rel="noopener" class="text-blue-600 underline">${match}</a>`;
+  // Flight numbers (SQ831, SQ 831, etc.)
+  html = html.replace(/\b([A-Z]{2}\s?-?\s?\d{2,4})\b/gi, (m) => {
+    const clean = m.replace(/[\s-]/g, '').toUpperCase();
+    return `<a href="https://www.google.com/search?q=${encodeURIComponent(clean + ' flight status')}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
   });
 
-  // Addresses (look for lines or phrases that look like addresses)
-  // Simple heuristic: anything containing common address keywords or postal codes
-  html = html.replace(/((?:Pick Up|Dropoff|Drop off|Address|Blk|Block|Street|St|Road|Rd|Lane|Ln|Crescent|Cres|Drive|Dr|Avenue|Ave|View|Park|Bay|Woodleigh|Plantation|Changi)[^<\n]{5,80})/gi, (match) => {
-    const clean = match.replace(/<[^>]*>/g, '').trim();
-    if (clean.length < 8) return match;
-    return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clean)}" target="_blank" rel="noopener" class="text-blue-600 underline">${match}</a>`;
+  // Simple address detection: lines or phrases with common Singapore address words
+  const addressPattern = /(Pick Up Address|Dropoff Address|Drop off Address|Changi Airport|Blk\s+\d+[A-Za-z]?|Plantation Crescent|Woodleigh Lane|Hua Guan|Balmoral|Jiak Kim|Keppel Bay)[^<\n]{0,80}/gi;
+  html = html.replace(addressPattern, (m) => {
+    const clean = m.replace(/<[^>]*>/g, '').trim();
+    if (clean.length < 10) return m;
+    return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clean)}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
   });
 
-  // Also catch Singapore postal codes like S(693129) or 693129
-  html = html.replace(/\b(S?\(?\d{6}\)?)\b/g, (match) => {
-    return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(match)}" target="_blank" rel="noopener" class="text-blue-600 underline">${match}</a>`;
+  // Postal codes
+  html = html.replace(/\b(S\(?\d{6}\)?)\b/g, (m) => {
+    return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m)}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
   });
 
   return html;
