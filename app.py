@@ -40,9 +40,19 @@ def init_db():
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL CHECK(role IN ('admin', 'driver')),
             name TEXT NOT NULL,
+            phone TEXT,
+            plate TEXT,
+            vehicle_model TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     ''')
+
+    # Add new columns if upgrading from older version
+    for col, coltype in [('phone', 'TEXT'), ('plate', 'TEXT'), ('vehicle_model', 'TEXT')]:
+        try:
+            c.execute(f'ALTER TABLE users ADD COLUMN {col} {coltype}')
+        except sqlite3.OperationalError:
+            pass  # column already exists
 
     c.execute('''
         CREATE TABLE IF NOT EXISTS jobs (
@@ -63,15 +73,24 @@ def init_db():
         )
     ''')
 
-    # Seed admin if not exists
-    c.execute('SELECT id FROM users WHERE username = ?', ('admin',))
-    if not c.fetchone():
-        pw = hashlib.sha256('admin123'.encode()).hexdigest()
+    # Ensure admin account is always sgluxe / 202202
+    admin_pw = hashlib.sha256('202202'.encode()).hexdigest()
+    c.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
+    existing_admin = c.fetchone()
+    if existing_admin:
+        c.execute(
+            "UPDATE users SET username = ?, password_hash = ?, name = ? WHERE id = ?",
+            ('sgluxe', admin_pw, 'SG Luxe Admin', existing_admin['id'])
+        )
+    else:
         c.execute(
             'INSERT INTO users (username, password_hash, role, name) VALUES (?, ?, ?, ?)',
-            ('admin', pw, 'admin', 'Admin')
+            ('sgluxe', admin_pw, 'admin', 'SG Luxe Admin')
         )
-        # Sample drivers
+
+    # Seed sample drivers only if no drivers exist
+    c.execute("SELECT COUNT(*) as cnt FROM users WHERE role = 'driver'")
+    if c.fetchone()['cnt'] == 0:
         pw1 = hashlib.sha256('driver123'.encode()).hexdigest()
         c.execute(
             'INSERT INTO users (username, password_hash, role, name) VALUES (?, ?, ?, ?)',
@@ -82,20 +101,26 @@ def init_db():
             ('driver2', pw1, 'driver', 'Driver Two')
         )
 
-        # Sample jobs
+    # Seed sample jobs only if no jobs exist
+    c.execute('SELECT COUNT(*) as cnt FROM jobs')
+    if c.fetchone()['cnt'] == 0:
+        c.execute("SELECT id FROM users WHERE username = 'driver1'")
+        driver_row = c.fetchone()
+        driver_id = driver_row['id'] if driver_row else None
+
         c.execute('''
             INSERT INTO jobs (booking_id, date, time, type, flight, pickup, dropoff, guest, driver_id, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', ('SPP85802', '2026-12-30', '23:30', 'Arrival', 'SQ713',
               'Changi Airport (Arrival Hall)', '33 Keppel Bay View, Singapore 098419',
-              'Ng Yu-Ying', 2, 'pending'))
+              'Ng Yu-Ying', driver_id, 'pending'))
 
         c.execute('''
             INSERT INTO jobs (booking_id, date, time, type, flight, pickup, dropoff, guest, driver_id, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', ('SPP40940', '2026-12-30', '22:50', 'Departure', 'SQ656',
               '3 Park Vale, Singapore 288562', 'Changi Airport (Departure)',
-              'Bee Ann Koh', 2, 'pending'))
+              'Bee Ann Koh', driver_id, 'pending'))
 
     conn.commit()
     conn.close()
@@ -170,7 +195,7 @@ def me():
 def list_drivers():
     conn = get_db()
     rows = conn.execute(
-        "SELECT id, username, name, role FROM users WHERE role = 'driver' ORDER BY name"
+        "SELECT id, username, name, role, phone, plate, vehicle_model FROM users WHERE role = 'driver' ORDER BY name"
     ).fetchall()
     conn.close()
     return jsonify([dict(r) for r in rows])
@@ -182,6 +207,9 @@ def add_driver():
     name = (data.get('name') or '').strip()
     username = (data.get('username') or '').strip().lower()
     password = data.get('password') or ''
+    phone = (data.get('phone') or '').strip() or None
+    plate = (data.get('plate') or '').strip().upper() or None
+    vehicle_model = (data.get('vehicle_model') or '').strip() or None
 
     if not name or not username or not password:
         return jsonify({'error': 'Name, username and password required'}), 400
@@ -189,13 +217,17 @@ def add_driver():
     conn = get_db()
     try:
         conn.execute(
-            'INSERT INTO users (username, password_hash, role, name) VALUES (?, ?, ?, ?)',
-            (username, hash_password(password), 'driver', name)
+            '''INSERT INTO users (username, password_hash, role, name, phone, plate, vehicle_model)
+               VALUES (?, ?, ?, ?, ?, ?, ?)''',
+            (username, hash_password(password), 'driver', name, phone, plate, vehicle_model)
         )
         conn.commit()
         user_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
         conn.close()
-        return jsonify({'id': user_id, 'username': username, 'name': name, 'role': 'driver'})
+        return jsonify({
+            'id': user_id, 'username': username, 'name': name, 'role': 'driver',
+            'phone': phone, 'plate': plate, 'vehicle_model': vehicle_model
+        })
     except sqlite3.IntegrityError:
         conn.close()
         return jsonify({'error': 'Username already exists'}), 400
@@ -243,13 +275,22 @@ def list_jobs():
     return jsonify([dict(r) for r in rows])
 
 @app.route('/api/jobs', methods=['POST'])
-@admin_required
+@login_required
 def create_job():
     data = request.json or {}
     required = ['booking_id', 'date', 'time', 'type', 'guest']
     for f in required:
         if not data.get(f):
             return jsonify({'error': f'{f} is required'}), 400
+
+    # Drivers can only create jobs for themselves
+    if session['role'] == 'driver':
+        driver_id = session['user_id']
+        status = 'accepted'
+    else:
+        # Admin-assigned jobs go straight to accepted (no accept/decline needed)
+        driver_id = data.get('driver_id') or None
+        status = 'accepted' if driver_id else 'pending'
 
     conn = get_db()
     c = conn.execute('''
@@ -265,8 +306,8 @@ def create_job():
         (data.get('dropoff') or '').strip() or None,
         data['guest'].strip(),
         (data.get('notes') or '').strip() or None,
-        data.get('driver_id') or None,
-        'pending'
+        driver_id,
+        status
     ))
     conn.commit()
     job_id = c.lastrowid

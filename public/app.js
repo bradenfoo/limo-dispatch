@@ -36,12 +36,8 @@ function jobCardHTML(job, isAdmin = false) {
   let actions = '';
 
   if (!isAdmin) {
-    if (job.status === 'pending') {
-      actions = `<div class="flex gap-2 mt-4">
-        <button onclick="updateStatus(${job.id}, 'accepted')" class="flex-1 bg-blue-600 text-white py-2 rounded-xl text-sm font-medium">Accept</button>
-        <button onclick="updateStatus(${job.id}, 'cancelled')" class="flex-1 bg-gray-200 text-gray-700 py-2 rounded-xl text-sm font-medium">Decline</button>
-      </div>`;
-    } else if (job.status === 'accepted') {
+    // Drivers cannot accept/decline — jobs assigned by admin are already accepted
+    if (job.status === 'pending' || job.status === 'accepted') {
       actions = `<div class="mt-4"><button onclick="updateStatus(${job.id}, 'enroute')" class="w-full bg-indigo-600 text-white py-2.5 rounded-xl text-sm font-medium">Start Trip (En Route)</button></div>`;
     } else if (job.status === 'enroute') {
       actions = `<div class="mt-4"><button onclick="updateStatus(${job.id}, 'completed')" class="w-full bg-green-600 text-white py-2.5 rounded-xl text-sm font-medium">Mark Completed</button></div>`;
@@ -261,12 +257,14 @@ async function renderDrivers() {
       return;
     }
     container.innerHTML = drivers.map(d => `
-      <div class="bg-white rounded-xl shadow-sm p-4 flex items-center justify-between">
-        <div>
+      <div class="bg-white rounded-xl shadow-sm p-4 flex items-start justify-between gap-3">
+        <div class="min-w-0">
           <div class="font-semibold text-gray-900">${d.name}</div>
           <div class="text-sm text-gray-500">@${d.username}</div>
+          ${d.phone ? `<div class="text-sm text-gray-600 mt-1">📞 ${d.phone}</div>` : ''}
+          ${d.plate ? `<div class="text-sm text-gray-600">🚗 ${d.plate}${d.vehicle_model ? ' · ' + d.vehicle_model : ''}</div>` : (d.vehicle_model ? `<div class="text-sm text-gray-600">🚗 ${d.vehicle_model}</div>` : '')}
         </div>
-        <button onclick="deleteDriver(${d.id})" class="text-red-500 text-sm hover:underline">Remove</button>
+        <button onclick="deleteDriver(${d.id})" class="text-red-500 text-sm hover:underline shrink-0">Remove</button>
       </div>
     `).join('');
   } catch (e) { console.error(e); }
@@ -289,7 +287,10 @@ document.getElementById('add-driver-form').addEventListener('submit', async (e) 
       body: JSON.stringify({
         name: form.name.value,
         username: form.username.value,
-        password: form.password.value
+        password: form.password.value,
+        phone: form.phone.value,
+        plate: form.plate.value,
+        vehicle_model: form.vehicle_model.value
       })
     });
     document.getElementById('add-driver-modal').classList.add('hidden');
@@ -429,6 +430,48 @@ async function renderDriverJobs() {
 }
 
 document.getElementById('driver-filter-date').addEventListener('change', renderDriverJobs);
+
+// Driver: create own job
+document.getElementById('driver-new-job-btn').addEventListener('click', () => {
+  const form = document.getElementById('driver-create-job');
+  form.classList.toggle('hidden');
+  if (!form.classList.contains('hidden')) {
+    const dateInput = document.querySelector('#driver-create-job-form input[name="date"]');
+    if (dateInput && !dateInput.value) {
+      dateInput.value = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    }
+  }
+});
+
+document.getElementById('driver-cancel-create').addEventListener('click', () => {
+  document.getElementById('driver-create-job').classList.add('hidden');
+  document.getElementById('driver-create-job-form').reset();
+});
+
+document.getElementById('driver-create-job-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const body = {
+    booking_id: form.booking_id.value,
+    date: form.date.value,
+    time: form.time.value,
+    type: form.type.value,
+    flight: form.flight.value,
+    pickup: form.pickup.value,
+    dropoff: form.dropoff.value,
+    guest: form.guest.value,
+    notes: form.notes.value
+  };
+  try {
+    await api('/jobs', { method: 'POST', body: JSON.stringify(body) });
+    form.reset();
+    document.getElementById('driver-create-job').classList.add('hidden');
+    renderDriverJobs();
+    alert('Job added!');
+  } catch (ex) {
+    alert(ex.message);
+  }
+});
 
 // Global
 window.updateStatus = updateStatus;

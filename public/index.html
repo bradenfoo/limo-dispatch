@@ -61,11 +61,6 @@
           Sign In
         </button>
       </form>
-      <div class="mt-6 pt-6 border-t border-gray-100 text-center text-sm text-gray-500">
-        <p class="mb-1">Demo accounts:</p>
-        <p><strong>Admin:</strong> admin / admin123</p>
-        <p><strong>Driver:</strong> driver1 / driver123</p>
-      </div>
     </div>
   </div>
 
@@ -187,17 +182,77 @@
 
     <!-- DRIVER VIEW -->
     <div id="driver-view" class="hidden max-w-lg mx-auto px-4 py-6">
-      <div class="flex items-center justify-between mb-4">
+      <div class="flex items-center justify-between mb-4 gap-2">
         <h2 class="text-lg font-semibold text-gray-900">My Jobs</h2>
-        <select id="driver-filter-date" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5">
-          <option value="all">All</option>
-          <option value="today" selected>Today</option>
-          <option value="tomorrow">Tomorrow</option>
-        </select>
+        <div class="flex items-center gap-2">
+          <select id="driver-filter-date" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5">
+            <option value="all">All</option>
+            <option value="today" selected>Today</option>
+            <option value="tomorrow">Tomorrow</option>
+          </select>
+          <button id="driver-new-job-btn" class="bg-brand-600 text-white text-sm px-3 py-1.5 rounded-lg whitespace-nowrap">+ New Job</button>
+        </div>
       </div>
+
+      <!-- Driver Create Job Form (hidden by default) -->
+      <div id="driver-create-job" class="hidden bg-white rounded-2xl shadow p-5 mb-6 space-y-3">
+        <h3 class="font-semibold text-gray-900">Add My Job</h3>
+        <form id="driver-create-job-form" class="space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Booking ID *</label>
+              <input type="text" name="booking_id" required class="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-500">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Date *</label>
+              <input type="date" name="date" required class="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-500">
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Time *</label>
+              <input type="time" name="time" required class="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-500">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Type *</label>
+              <select name="type" required class="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-500">
+                <option value="Arrival">Arrival</option>
+                <option value="Departure">Departure</option>
+                <option value="Transfer">Transfer</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Flight</label>
+            <input type="text" name="flight" class="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Pickup</label>
+            <input type="text" name="pickup" class="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Drop-off</label>
+            <input type="text" name="dropoff" class="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Guest *</label>
+            <input type="text" name="guest" required class="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Notes</label>
+            <textarea name="notes" rows="2" class="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" id="driver-cancel-create" class="flex-1 py-2 border rounded-lg text-sm">Cancel</button>
+            <button type="submit" class="flex-1 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium">Save Job</button>
+          </div>
+        </form>
+      </div>
+
       <div id="driver-jobs-list" class="space-y-4"></div>
       <div id="driver-empty" class="hidden text-center py-16 text-gray-500">
-        <p>No jobs assigned yet</p>
+        <p>No jobs yet</p>
       </div>
     </div>
   </div>
@@ -208,16 +263,28 @@
       <h3 class="text-lg font-semibold mb-4">Add New Driver</h3>
       <form id="add-driver-form" class="space-y-4">
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Full Name</label>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Full Name *</label>
           <input type="text" name="name" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
         </div>
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Username</label>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Username *</label>
           <input type="text" name="username" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
         </div>
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Password *</label>
           <input type="text" name="password" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Phone Number</label>
+          <input type="text" name="phone" placeholder="e.g. 9123 4567" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Car Plate Number</label>
+          <input type="text" name="plate" placeholder="e.g. SBA1234A" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Vehicle Model</label>
+          <input type="text" name="vehicle_model" placeholder="e.g. Mercedes S-Class" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
         </div>
         <div class="flex gap-3 pt-2">
           <button type="button" id="cancel-add-driver" class="flex-1 py-2.5 border rounded-xl">Cancel</button>
