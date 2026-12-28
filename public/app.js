@@ -48,6 +48,7 @@ function jobCardHTML(job, isAdmin = false) {
       <div class="flex items-center gap-2 flex-wrap">
         <button onclick="openOriginalCard(${job.id})" class="text-green-600 hover:underline text-xs font-medium">View Card</button>
         <button onclick="openEditJob(${job.id})" class="text-blue-600 hover:underline text-xs font-medium">Edit</button>
+        <button onclick="deleteJob(${job.id})" class="text-red-500 hover:underline text-xs font-medium">Delete</button>
         <select onchange="adminChangeStatus(${job.id}, this.value)" class="text-xs border rounded-lg px-2 py-1">
           <option value="pending" ${job.status==='pending'?'selected':''}>Pending</option>
           <option value="accepted" ${job.status==='accepted'?'selected':''}>Accepted</option>
@@ -219,6 +220,103 @@ async function populateDriverSelect() {
       || '<option value="">No drivers yet</option>';
   } catch (e) { console.error(e); }
 }
+
+// Parse pasted WhatsApp-style job card
+function parseJobCard(text) {
+  const result = {
+    booking_id: '',
+    date: '',
+    time: '',
+    type: 'Other',
+    flight: '',
+    pickup: '',
+    dropoff: '',
+    guest: '',
+    notes: ''
+  };
+
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+  for (const line of lines) {
+    // Booking ID
+    let m = line.match(/Booking\s*ID\s*[:\-]\s*(.+)/i);
+    if (m) { result.booking_id = m[1].trim(); continue; }
+
+    // Date + Time e.g. "30 Dec, 2026 23:30 PM" or "30 Dec 2026 23:30"
+    m = line.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+    if (m) {
+      const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+      const day = m[1].padStart(2, '0');
+      const month = String(months[m[2].toLowerCase().slice(0,3)]).padStart(2, '0');
+      const year = m[3];
+      let hour = parseInt(m[4], 10);
+      const min = m[5];
+      const ampm = (m[6] || '').toUpperCase();
+      if (ampm === 'PM' && hour < 12) hour += 12;
+      if (ampm === 'AM' && hour === 12) hour = 0;
+      result.date = `${year}-${month}-${day}`;
+      result.time = `${String(hour).padStart(2,'0')}:${min}`;
+      continue;
+    }
+
+    // Arrival / Departure with flight
+    m = line.match(/^(Arrival|Departure|Transfer|Other)\s*(?:\(([^)]+)\))?/i);
+    if (m) {
+      result.type = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+      if (m[2]) result.flight = m[2].trim();
+      continue;
+    }
+
+    // Pickup
+    m = line.match(/^(?:Pick\s*up|Pickup)\s*[:\-]\s*(.+)/i);
+    if (m) { result.pickup = m[1].trim(); continue; }
+
+    // Drop off
+    m = line.match(/^(?:Drop\s*off|Dropoff|Drop-off)\s*[:\-]\s*(.+)/i);
+    if (m) { result.dropoff = m[1].trim(); continue; }
+
+    // Guest
+    m = line.match(/^Guest\s*[:\-]\s*(.+)/i);
+    if (m) { result.guest = m[1].trim(); continue; }
+
+    // Notes
+    m = line.match(/^Notes?\s*[:\-]\s*(.+)/i);
+    if (m) { result.notes = m[1].trim(); continue; }
+  }
+
+  // For Arrival, if no pickup, default to Changi
+  if (result.type === 'Arrival' && !result.pickup) {
+    result.pickup = 'Changi Airport (Arrival Hall)';
+  }
+  // For Departure, if no dropoff, default to Changi
+  if (result.type === 'Departure' && !result.dropoff) {
+    result.dropoff = 'Changi Airport (Departure)';
+  }
+
+  return result;
+}
+
+document.getElementById('parse-job-btn').addEventListener('click', () => {
+  const text = document.getElementById('paste-job-text').value.trim();
+  if (!text) {
+    alert('Please paste the job card text first.');
+    return;
+  }
+  const parsed = parseJobCard(text);
+  const form = document.getElementById('create-job-form');
+
+  if (parsed.booking_id) form.booking_id.value = parsed.booking_id;
+  if (parsed.date) form.date.value = parsed.date;
+  if (parsed.time) form.time.value = parsed.time;
+  if (parsed.type) form.type.value = parsed.type;
+  if (parsed.flight) form.flight.value = parsed.flight;
+  if (parsed.pickup) form.pickup.value = parsed.pickup;
+  if (parsed.dropoff) form.dropoff.value = parsed.dropoff;
+  if (parsed.guest) form.guest.value = parsed.guest;
+  if (parsed.notes) form.notes.value = parsed.notes;
+
+  alert('Fields filled! Please check and select a driver, then click Create & Assign Job.');
+});
 
 document.getElementById('create-job-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -431,54 +529,96 @@ async function renderDriverJobs() {
 
 document.getElementById('driver-filter-date').addEventListener('change', renderDriverJobs);
 
-// Driver: create own job
-document.getElementById('driver-new-job-btn').addEventListener('click', () => {
-  const form = document.getElementById('driver-create-job');
-  form.classList.toggle('hidden');
-  if (!form.classList.contains('hidden')) {
-    const dateInput = document.querySelector('#driver-create-job-form input[name="date"]');
-    if (dateInput && !dateInput.value) {
-      dateInput.value = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-    }
-  }
+// Driver tabs: Jobs / Schedule
+document.getElementById('driver-tab-jobs').addEventListener('click', () => {
+  document.getElementById('driver-tab-jobs').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-brand-600 text-white';
+  document.getElementById('driver-tab-schedule').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-gray-200 text-gray-700';
+  document.getElementById('driver-jobs-section').classList.remove('hidden');
+  document.getElementById('driver-schedule-section').classList.add('hidden');
+  renderDriverJobs();
+});
+document.getElementById('driver-tab-schedule').addEventListener('click', () => {
+  document.getElementById('driver-tab-schedule').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-brand-600 text-white';
+  document.getElementById('driver-tab-jobs').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-gray-200 text-gray-700';
+  document.getElementById('driver-jobs-section').classList.add('hidden');
+  document.getElementById('driver-schedule-section').classList.remove('hidden');
+  renderSchedules();
 });
 
-document.getElementById('driver-cancel-create').addEventListener('click', () => {
-  document.getElementById('driver-create-job').classList.add('hidden');
-  document.getElementById('driver-create-job-form').reset();
-});
-
-document.getElementById('driver-create-job-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const form = e.target;
-  const body = {
-    booking_id: form.booking_id.value,
-    date: form.date.value,
-    time: form.time.value,
-    type: form.type.value,
-    flight: form.flight.value,
-    pickup: form.pickup.value,
-    dropoff: form.dropoff.value,
-    guest: form.guest.value,
-    notes: form.notes.value
-  };
+// Personal schedule
+async function renderSchedules() {
   try {
-    await api('/jobs', { method: 'POST', body: JSON.stringify(body) });
-    form.reset();
-    document.getElementById('driver-create-job').classList.add('hidden');
-    renderDriverJobs();
-    alert('Job added!');
-  } catch (ex) {
-    alert(ex.message);
-  }
+    const items = await api('/schedules');
+    const list = document.getElementById('schedule-list');
+    const empty = document.getElementById('schedule-empty');
+    if (!items.length) {
+      list.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+    list.innerHTML = items.map(s => `
+      <div class="bg-white rounded-xl shadow-sm p-4 flex items-start justify-between gap-3">
+        <div>
+          <div class="font-semibold text-gray-900">${s.title}</div>
+          <div class="text-sm text-gray-500 mt-0.5">${formatDate(s.date)}${s.time ? ' · ' + s.time : ''}</div>
+          ${s.notes ? `<div class="text-sm text-gray-600 mt-1">${s.notes}</div>` : ''}
+        </div>
+        <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-sm hover:underline shrink-0">Remove</button>
+      </div>
+    `).join('');
+  } catch (e) { console.error(e); }
+}
+
+document.getElementById('add-schedule-btn').addEventListener('click', () => {
+  document.getElementById('schedule-form').classList.remove('hidden');
+  const d = document.getElementById('schedule-date');
+  if (!d.value) d.value = new Date().toISOString().slice(0, 10);
 });
+document.getElementById('cancel-schedule').addEventListener('click', () => {
+  document.getElementById('schedule-form').classList.add('hidden');
+  document.getElementById('schedule-title').value = '';
+  document.getElementById('schedule-date').value = '';
+  document.getElementById('schedule-time').value = '';
+  document.getElementById('schedule-notes').value = '';
+});
+document.getElementById('save-schedule').addEventListener('click', async () => {
+  const title = document.getElementById('schedule-title').value.trim();
+  const date = document.getElementById('schedule-date').value;
+  const time = document.getElementById('schedule-time').value;
+  const notes = document.getElementById('schedule-notes').value.trim();
+  if (!title || !date) { alert('Title and date required'); return; }
+  try {
+    await api('/schedules', { method: 'POST', body: JSON.stringify({ title, date, time, notes }) });
+    document.getElementById('cancel-schedule').click();
+    renderSchedules();
+  } catch (e) { alert(e.message); }
+});
+
+async function deleteSchedule(id) {
+  if (!confirm('Remove this schedule item?')) return;
+  try {
+    await api(`/schedules/${id}`, { method: 'DELETE' });
+    renderSchedules();
+  } catch (e) { alert(e.message); }
+}
 
 // Global
+async function deleteJob(jobId) {
+  if (!confirm('Delete this job permanently?')) return;
+  try {
+    await api(`/jobs/${jobId}`, { method: 'DELETE' });
+    renderAdminJobs();
+  } catch (e) { alert(e.message); }
+}
+
 window.updateStatus = updateStatus;
 window.adminChangeStatus = adminChangeStatus;
 window.deleteDriver = deleteDriver;
 window.openEditJob = openEditJob;
 window.openOriginalCard = openOriginalCard;
+window.deleteJob = deleteJob;
+window.deleteSchedule = deleteSchedule;
 
 // Init - check if already logged in
 (async function init() {

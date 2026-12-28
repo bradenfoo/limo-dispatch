@@ -73,6 +73,20 @@ def init_db():
         )
     ''')
 
+    # Personal schedule for drivers (own use only)
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS schedules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            driver_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            date TEXT NOT NULL,
+            time TEXT,
+            notes TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (driver_id) REFERENCES users(id)
+        )
+    ''')
+
     # Ensure admin account is always sgluxe / 202202
     admin_pw = hashlib.sha256('202202'.encode()).hexdigest()
     c.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
@@ -275,7 +289,7 @@ def list_jobs():
     return jsonify([dict(r) for r in rows])
 
 @app.route('/api/jobs', methods=['POST'])
-@login_required
+@admin_required
 def create_job():
     data = request.json or {}
     required = ['booking_id', 'date', 'time', 'type', 'guest']
@@ -283,14 +297,9 @@ def create_job():
         if not data.get(f):
             return jsonify({'error': f'{f} is required'}), 400
 
-    # Drivers can only create jobs for themselves
-    if session['role'] == 'driver':
-        driver_id = session['user_id']
-        status = 'accepted'
-    else:
-        # Admin-assigned jobs go straight to accepted (no accept/decline needed)
-        driver_id = data.get('driver_id') or None
-        status = 'accepted' if driver_id else 'pending'
+    # Admin-assigned jobs go straight to accepted (no accept/decline needed)
+    driver_id = data.get('driver_id') or None
+    status = 'accepted' if driver_id else 'pending'
 
     conn = get_db()
     c = conn.execute('''
@@ -388,6 +397,52 @@ def update_status(job_id):
 def delete_job(job_id):
     conn = get_db()
     conn.execute('DELETE FROM jobs WHERE id = ?', (job_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({'ok': True})
+
+# ---------- Driver Personal Schedule ----------
+@app.route('/api/schedules', methods=['GET'])
+@login_required
+def list_schedules():
+    if session['role'] != 'driver':
+        return jsonify({'error': 'Drivers only'}), 403
+    conn = get_db()
+    rows = conn.execute(
+        'SELECT * FROM schedules WHERE driver_id = ? ORDER BY date, time',
+        (session['user_id'],)
+    ).fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+@app.route('/api/schedules', methods=['POST'])
+@login_required
+def create_schedule():
+    if session['role'] != 'driver':
+        return jsonify({'error': 'Drivers only'}), 403
+    data = request.json or {}
+    title = (data.get('title') or '').strip()
+    date = data.get('date') or ''
+    if not title or not date:
+        return jsonify({'error': 'Title and date required'}), 400
+    conn = get_db()
+    c = conn.execute(
+        'INSERT INTO schedules (driver_id, title, date, time, notes) VALUES (?, ?, ?, ?, ?)',
+        (session['user_id'], title, date, (data.get('time') or '').strip() or None, (data.get('notes') or '').strip() or None)
+    )
+    conn.commit()
+    sid = c.lastrowid
+    row = conn.execute('SELECT * FROM schedules WHERE id = ?', (sid,)).fetchone()
+    conn.close()
+    return jsonify(dict(row)), 201
+
+@app.route('/api/schedules/<int:sid>', methods=['DELETE'])
+@login_required
+def delete_schedule(sid):
+    if session['role'] != 'driver':
+        return jsonify({'error': 'Drivers only'}), 403
+    conn = get_db()
+    conn.execute('DELETE FROM schedules WHERE id = ? AND driver_id = ?', (sid, session['user_id']))
     conn.commit()
     conn.close()
     return jsonify({'ok': True})
