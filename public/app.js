@@ -658,31 +658,41 @@ function parseScheduleText(text) {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   if (lines.length === 0) return result;
 
-  // Try to find a good title (first line that is not a label)
-  const firstUseful = lines.find(l => !/^(date|time|pick|drop|number)/i.test(l));
-  if (firstUseful) result.title = firstUseful.slice(0, 60);
+  // Title: prefer Job ID or Pax Name if present
+  const jobId = text.match(/Job\s*ID\s*[:\-]\s*(\S+)/i);
+  const pax = text.match(/Pax\s*Name\s*[:\-]\s*(.+)/i);
+  if (jobId) result.title = 'Job ' + jobId[1];
+  else if (pax) result.title = pax[1].trim();
+  else {
+    const firstUseful = lines.find(l => !/^(date|time|pick|drop|number|job|pax|vehicle|flight)/i.test(l));
+    if (firstUseful) result.title = firstUseful.slice(0, 60);
+  }
 
-  // Date patterns: "Date: 31 Dec 2026" or "31 Dec 2026" or "31 Dec, 2026"
-  let m = text.match(/(?:Date\s*[:\-]?\s*)?(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})/i);
+  // Date: DD/MM/YYYY or DD-MM-YYYY or "31 Dec 2026"
+  let m = text.match(/(?:Date\s*[:\-]?\s*)?(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/i);
   if (m) {
-    const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
     const day = m[1].padStart(2, '0');
-    const month = String(months[m[2].toLowerCase().slice(0,3)]).padStart(2, '0');
+    const month = m[2].padStart(2, '0');
     const year = m[3];
     result.date = `${year}-${month}-${day}`;
+  } else {
+    m = text.match(/(?:Date\s*[:\-]?\s*)?(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})/i);
+    if (m) {
+      const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+      const day = m[1].padStart(2, '0');
+      const month = String(months[m[2].toLowerCase().slice(0,3)]).padStart(2, '0');
+      const year = m[3];
+      result.date = `${year}-${month}-${day}`;
+    }
   }
 
-  // Time patterns: look for HH:MM anywhere
-  m = text.match(/(?:Time\s*[:\-]?\s*)?(?:.*?)(\d{1,2}):(\d{2})/i);
+  // Time
+  m = text.match(/(?:Time\s*[:\-]?\s*)(\d{1,2}):(\d{2})/i) || text.match(/\b(\d{1,2}):(\d{2})\b/);
   if (m) {
-    const hour = m[1].padStart(2, '0');
-    const min = m[2];
-    result.time = `${hour}:${min}`;
+    result.time = `${m[1].padStart(2, '0')}:${m[2]}`;
   }
 
-  // Notes = the rest of the text (cleaned)
   result.notes = text.replace(/\s+/g, ' ').trim();
-
   return result;
 }
 
@@ -690,7 +700,7 @@ document.getElementById('parse-schedule-btn').addEventListener('click', async ()
   const text = document.getElementById('paste-schedule-text').value.trim();
   if (!text) { alert('Paste some text first'); return; }
   const parsed = parseScheduleText(text);
-  if (!parsed.date) { alert('Could not find a date. Make sure it contains something like "31 Dec 2026"'); return; }
+  if (!parsed.date) { alert('Could not find a date. Try formats like "29/12/2026" or "31 Dec 2026"'); return; }
 
   try {
     await api('/schedules', {
