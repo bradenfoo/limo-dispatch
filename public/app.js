@@ -154,6 +154,15 @@ function showApp(user) {
   } else {
     document.getElementById('admin-view').classList.add('hidden');
     document.getElementById('driver-view').classList.remove('hidden');
+    // Show vehicle details
+    const details = document.getElementById('driver-vehicle-details');
+    if (details) {
+      const parts = [];
+      if (user.plate) parts.push(`<span class="font-medium">${user.plate}</span>`);
+      if (user.vehicle_model) parts.push(user.vehicle_model);
+      if (user.phone) parts.push(`📞 ${user.phone}`);
+      details.innerHTML = parts.length ? parts.join(' · ') : 'No vehicle details set';
+    }
     renderDriverCombined();
   }
 }
@@ -595,31 +604,24 @@ async function renderDriverCombined() {
 function linkifyScheduleText(text) {
   if (!text) return '';
 
+  // Escape HTML
   let html = text
     .replace(/&/g, '&')
     .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+    .replace(/>/g, '>');
 
-  // Flight numbers
+  // Flight numbers only
   html = html.replace(/\b([A-Z]{2}\s?-?\s?\d{2,4})\b/gi, (m) => {
     const clean = m.replace(/[\s-]/g, '').toUpperCase();
     return `<a href="https://www.google.com/search?q=${encodeURIComponent(clean + ' flight status')}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
   });
 
-  // Actual addresses only (skip the label words)
-  // Match after common labels
-  html = html.replace(/(?:Pick Up Address|Dropoff Address|Drop off Address|Address)\s*[:\-]?\s*([^<\n]{8,100})/gi, (full, addr) => {
-    const clean = addr.trim();
-    if (clean.length < 8) return full;
-    const link = `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clean)}" target="_blank" rel="noopener" class="text-blue-600 underline">${clean}</a>`;
-    return full.replace(addr, link);
-  });
-
-  // Standalone address-like phrases (Blk, Changi Airport, etc.)
-  html = html.replace(/\b(Changi Airport(?: \([^)]+\))?|Blk\s+\d+[A-Za-z]?[^<\n,]{0,60}|[A-Za-z0-9\s]+(?:Crescent|Lane|Avenue|Street|Road|Drive|View|Park|Bay)[^<\n,]{0,40})\b/gi, (m) => {
-    if (m.length < 10) return m;
-    return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.trim())}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
+  // Clean address linking: only the part after the label
+  html = html.replace(/(Pick Up Address|Dropoff Address|Drop off Address)\s*[:\-]?\s*([^<\n]+)/gi, (full, label, addr) => {
+    const cleanAddr = addr.trim().replace(/\.$/, '');
+    if (cleanAddr.length < 6) return full;
+    const link = `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanAddr)}" target="_blank" rel="noopener" class="text-blue-600 underline">${cleanAddr}</a>`;
+    return label + ': ' + link;
   });
 
   // Postal codes

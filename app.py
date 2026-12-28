@@ -254,12 +254,14 @@ def logout():
 def me():
     if 'user_id' not in session:
         return jsonify({'error': 'Not logged in'}), 401
-    return jsonify({
-        'id': session['user_id'],
-        'username': session['username'],
-        'name': session['name'],
-        'role': session['role']
-    })
+    conn = get_db()
+    c = conn.cursor()
+    c.execute(q("SELECT id, username, name, role, phone, plate, vehicle_model FROM users WHERE id = ?"), (session['user_id'],))
+    row = fetchone_dict(c)
+    conn.close()
+    if not row:
+        return jsonify({'error': 'User not found'}), 404
+    return jsonify(row)
 
 
 # ---------- Drivers ----------
