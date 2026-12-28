@@ -595,25 +595,31 @@ async function renderDriverCombined() {
 function linkifyScheduleText(text) {
   if (!text) return '';
 
-  // Escape HTML
   let html = text
     .replace(/&/g, '&')
     .replace(/</g, '<')
     .replace(/>/g, '>')
     .replace(/"/g, '"');
 
-  // Flight numbers (SQ831, SQ 831, etc.)
+  // Flight numbers
   html = html.replace(/\b([A-Z]{2}\s?-?\s?\d{2,4})\b/gi, (m) => {
     const clean = m.replace(/[\s-]/g, '').toUpperCase();
     return `<a href="https://www.google.com/search?q=${encodeURIComponent(clean + ' flight status')}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
   });
 
-  // Simple address detection: lines or phrases with common Singapore address words
-  const addressPattern = /(Pick Up Address|Dropoff Address|Drop off Address|Changi Airport|Blk\s+\d+[A-Za-z]?|Plantation Crescent|Woodleigh Lane|Hua Guan|Balmoral|Jiak Kim|Keppel Bay)[^<\n]{0,80}/gi;
-  html = html.replace(addressPattern, (m) => {
-    const clean = m.replace(/<[^>]*>/g, '').trim();
-    if (clean.length < 10) return m;
-    return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clean)}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
+  // Actual addresses only (skip the label words)
+  // Match after common labels
+  html = html.replace(/(?:Pick Up Address|Dropoff Address|Drop off Address|Address)\s*[:\-]?\s*([^<\n]{8,100})/gi, (full, addr) => {
+    const clean = addr.trim();
+    if (clean.length < 8) return full;
+    const link = `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clean)}" target="_blank" rel="noopener" class="text-blue-600 underline">${clean}</a>`;
+    return full.replace(addr, link);
+  });
+
+  // Standalone address-like phrases (Blk, Changi Airport, etc.)
+  html = html.replace(/\b(Changi Airport(?: \([^)]+\))?|Blk\s+\d+[A-Za-z]?[^<\n,]{0,60}|[A-Za-z0-9\s]+(?:Crescent|Lane|Avenue|Street|Road|Drive|View|Park|Bay)[^<\n,]{0,40})\b/gi, (m) => {
+    if (m.length < 10) return m;
+    return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.trim())}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
   });
 
   // Postal codes
@@ -627,14 +633,17 @@ function linkifyScheduleText(text) {
 function scheduleCardHTML(s) {
   const notesHtml = s.notes ? linkifyScheduleText(s.notes) : '';
   return `
-    <div class="bg-amber-50 border border-amber-200 rounded-2xl shadow-sm p-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <div class="font-semibold text-amber-900">${s.title}</div>
-          <div class="text-sm text-amber-700 mt-0.5">${s.time || 'All day'}</div>
-          ${notesHtml ? `<div class="text-sm text-amber-800 mt-1 whitespace-pre-line">${notesHtml}</div>` : ''}
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <div class="bg-gray-700 text-white px-4 py-2.5 flex items-center justify-between">
+        <div class="font-semibold">${s.title}</div>
+        <span class="text-xs bg-white/20 px-2 py-0.5 rounded-full">Personal</span>
+      </div>
+      <div class="p-4">
+        <div class="text-sm font-medium text-gray-900">${s.time || 'All day'}</div>
+        ${notesHtml ? `<div class="text-sm text-gray-700 mt-2 whitespace-pre-line">${notesHtml}</div>` : ''}
+        <div class="mt-3">
+          <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-xs hover:underline">Remove</button>
         </div>
-        <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-xs hover:underline shrink-0">Remove</button>
       </div>
     </div>`;
 }
