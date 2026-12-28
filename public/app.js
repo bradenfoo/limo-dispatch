@@ -36,12 +36,10 @@ function jobCardHTML(job, isAdmin = false) {
   let actions = '';
 
   if (!isAdmin) {
-    // Drivers cannot accept/decline — jobs assigned by admin are already accepted
-    if (job.status === 'pending' || job.status === 'accepted') {
-      actions = `<div class="mt-4"><button onclick="updateStatus(${job.id}, 'enroute')" class="w-full bg-indigo-600 text-white py-2.5 rounded-xl text-sm font-medium">Start Trip (En Route)</button></div>`;
-    } else if (job.status === 'enroute') {
-      actions = `<div class="mt-4"><button onclick="updateStatus(${job.id}, 'completed')" class="w-full bg-green-600 text-white py-2.5 rounded-xl text-sm font-medium">Mark Completed</button></div>`;
-    }
+    // Calendar style only — no status buttons, just copy
+    actions = `<div class="mt-3">
+      <button onclick="copyJobCard(${job.id})" class="w-full bg-green-600 hover:bg-green-700 text-white py-2 rounded-xl text-sm font-medium">Copy Job Card</button>
+    </div>`;
   } else {
     actions = `<div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-500">
       <span>Driver: <strong class="text-gray-800">${driverName}</strong></span>
@@ -60,7 +58,9 @@ function jobCardHTML(job, isAdmin = false) {
     </div>`;
   }
 
-  const typeLine = job.flight ? `${job.type} (${job.flight})` : job.type;
+  const typeLine = job.flight 
+    ? `${job.type} (<a href="https://www.google.com/search?q=${encodeURIComponent(job.flight + ' flight status')}" target="_blank" rel="noopener" class="text-blue-600 underline hover:text-blue-800">${job.flight}</a>)`
+    : job.type;
 
   return `
     <div class="job-card bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -154,7 +154,7 @@ function showApp(user) {
   } else {
     document.getElementById('admin-view').classList.add('hidden');
     document.getElementById('driver-view').classList.remove('hidden');
-    renderDriverJobs();
+    renderDriverCombined();
   }
 }
 
@@ -208,7 +208,7 @@ async function adminChangeStatus(jobId, status) {
 async function updateStatus(jobId, status) {
   try {
     await api(`/jobs/${jobId}/status`, { method: 'PUT', body: JSON.stringify({ status }) });
-    renderDriverJobs();
+    renderDriverCombined();
   } catch (e) { alert(e.message); }
 }
 
@@ -236,13 +236,19 @@ function parseJobCard(text) {
   };
 
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const used = new Set();
 
-  for (const line of lines) {
-    // Booking ID
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    // Explicit labels (still supported)
     let m = line.match(/Booking\s*ID\s*[:\-]\s*(.+)/i);
-    if (m) { result.booking_id = m[1].trim(); continue; }
+    if (m) { result.booking_id = m[1].trim(); used.add(i); continue; }
 
-    // Date + Time e.g. "30 Dec, 2026 23:30 PM" or "30 Dec 2026 23:30"
+    m = line.match(/^Guest\s*[:\-]\s*(.+)/i);
+    if (m) { result.guest = m[1].trim(); used.add(i); continue; }
+
+    // Date + Time
     m = line.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
     if (m) {
       const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
@@ -256,39 +262,60 @@ function parseJobCard(text) {
       if (ampm === 'AM' && hour === 12) hour = 0;
       result.date = `${year}-${month}-${day}`;
       result.time = `${String(hour).padStart(2,'0')}:${min}`;
+      used.add(i);
       continue;
     }
 
-    // Arrival / Departure with flight
+    // Arrival / Departure
     m = line.match(/^(Arrival|Departure|Transfer|Other)\s*(?:\(([^)]+)\))?/i);
     if (m) {
       result.type = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
       if (m[2]) result.flight = m[2].trim();
+      used.add(i);
       continue;
     }
 
     // Pickup
     m = line.match(/^(?:Pick\s*up|Pickup)\s*[:\-]\s*(.+)/i);
-    if (m) { result.pickup = m[1].trim(); continue; }
+    if (m) { result.pickup = m[1].trim(); used.add(i); continue; }
 
     // Drop off
     m = line.match(/^(?:Drop\s*off|Dropoff|Drop-off)\s*[:\-]\s*(.+)/i);
-    if (m) { result.dropoff = m[1].trim(); continue; }
-
-    // Guest
-    m = line.match(/^Guest\s*[:\-]\s*(.+)/i);
-    if (m) { result.guest = m[1].trim(); continue; }
+    if (m) { result.dropoff = m[1].trim(); used.add(i); continue; }
 
     // Notes
     m = line.match(/^Notes?\s*[:\-]\s*(.+)/i);
-    if (m) { result.notes = m[1].trim(); continue; }
+    if (m) { result.notes = m[1].trim(); used.add(i); continue; }
   }
 
-  // For Arrival, if no pickup, default to Changi
+  // Heuristic for unlabeled fields
+  const unused = lines.filter((_, i) => !used.has(i));
+
+  // First unused line that looks like a booking ID (alphanumeric, short)
+  if (!result.booking_id) {
+    const bid = unused.find(l => /^[A-Z0-9]{5,12}$/i.test(l));
+    if (bid) {
+      result.booking_id = bid.toUpperCase();
+      used.add(lines.indexOf(bid));
+    }
+  }
+
+  // Last unused line that looks like a name (has space or is not an address)
+  if (!result.guest) {
+    const candidates = unused.filter(l => 
+      !/^\d/.test(l) && 
+      !/(airport|street|road|lane|drive|avenue|crescent|view|park|bay|woodleigh|keppel)/i.test(l) &&
+      l.length < 40
+    );
+    if (candidates.length) {
+      result.guest = candidates[candidates.length - 1];
+    }
+  }
+
+  // Defaults
   if (result.type === 'Arrival' && !result.pickup) {
     result.pickup = 'Changi Airport (Arrival Hall)';
   }
-  // For Departure, if no dropoff, default to Changi
   if (result.type === 'Departure' && !result.dropoff) {
     result.dropoff = 'Changi Airport (Departure)';
   }
@@ -510,88 +537,124 @@ document.getElementById('copy-card-btn').addEventListener('click', () => {
   });
 });
 
-// Driver view
-async function renderDriverJobs() {
+// Driver view - combined calendar style
+async function renderDriverCombined() {
   const filter = document.getElementById('driver-filter-date').value;
   try {
-    const jobs = await api('/jobs?date=' + filter);
-    const container = document.getElementById('driver-jobs-list');
-    const empty = document.getElementById('driver-empty');
-    if (!jobs.length) {
-      container.innerHTML = '';
-      empty.classList.remove('hidden');
-    } else {
-      empty.classList.add('hidden');
-      container.innerHTML = jobs.map(j => jobCardHTML(j, false)).join('');
+    const [jobs, schedules] = await Promise.all([
+      api('/jobs?date=' + filter),
+      api('/schedules')
+    ]);
+
+    // Filter schedules by date if needed
+    let filteredSchedules = schedules;
+    const today = new Date().toISOString().slice(0, 10);
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    if (filter === 'today') filteredSchedules = schedules.filter(s => s.date === today);
+    if (filter === 'tomorrow') filteredSchedules = schedules.filter(s => s.date === tomorrow);
+
+    // Combine and group by date
+    const items = [
+      ...jobs.map(j => ({ ...j, kind: 'job', sortTime: j.time || '00:00' })),
+      ...filteredSchedules.map(s => ({ ...s, kind: 'schedule', sortTime: s.time || '00:00' }))
+    ];
+
+    items.sort((a, b) => (a.date + a.sortTime).localeCompare(b.date + b.sortTime));
+
+    const byDate = {};
+    for (const item of items) {
+      if (!byDate[item.date]) byDate[item.date] = [];
+      byDate[item.date].push(item);
     }
-  } catch (e) { console.error(e); }
-}
 
-document.getElementById('driver-filter-date').addEventListener('change', renderDriverJobs);
+    const container = document.getElementById('driver-combined-list');
+    const empty = document.getElementById('driver-empty');
 
-// Driver tabs: Jobs / Schedule
-document.getElementById('driver-tab-jobs').addEventListener('click', () => {
-  document.getElementById('driver-tab-jobs').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-brand-600 text-white';
-  document.getElementById('driver-tab-schedule').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-gray-200 text-gray-700';
-  document.getElementById('driver-jobs-section').classList.remove('hidden');
-  document.getElementById('driver-schedule-section').classList.add('hidden');
-  renderDriverJobs();
-});
-document.getElementById('driver-tab-schedule').addEventListener('click', () => {
-  document.getElementById('driver-tab-schedule').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-brand-600 text-white';
-  document.getElementById('driver-tab-jobs').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-gray-200 text-gray-700';
-  document.getElementById('driver-jobs-section').classList.add('hidden');
-  document.getElementById('driver-schedule-section').classList.remove('hidden');
-  renderSchedules();
-});
-
-// Personal schedule
-async function renderSchedules() {
-  try {
-    const items = await api('/schedules');
-    const list = document.getElementById('schedule-list');
-    const empty = document.getElementById('schedule-empty');
-    if (!items.length) {
-      list.innerHTML = '';
+    if (items.length === 0) {
+      container.innerHTML = '';
       empty.classList.remove('hidden');
       return;
     }
     empty.classList.add('hidden');
-    list.innerHTML = items.map(s => `
-      <div class="bg-white rounded-xl shadow-sm p-4 flex items-start justify-between gap-3">
+
+    const sortedDates = Object.keys(byDate).sort();
+    container.innerHTML = sortedDates.map(date => {
+      const dayItems = byDate[date];
+      const dateLabel = formatDate(date);
+      return `
         <div>
-          <div class="font-semibold text-gray-900">${s.title}</div>
-          <div class="text-sm text-gray-500 mt-0.5">${formatDate(s.date)}${s.time ? ' · ' + s.time : ''}</div>
-          ${s.notes ? `<div class="text-sm text-gray-600 mt-1">${s.notes}</div>` : ''}
-        </div>
-        <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-sm hover:underline shrink-0">Remove</button>
-      </div>
-    `).join('');
+          <div class="text-sm font-semibold text-brand-800 mb-2 px-1">${dateLabel}</div>
+          <div class="space-y-3">
+            ${dayItems.map(item => item.kind === 'job' ? jobCardHTML(item, false) : scheduleCardHTML(item)).join('')}
+          </div>
+        </div>`;
+    }).join('');
   } catch (e) { console.error(e); }
 }
 
-document.getElementById('add-schedule-btn').addEventListener('click', () => {
-  document.getElementById('schedule-form').classList.remove('hidden');
-  const d = document.getElementById('schedule-date');
-  if (!d.value) d.value = new Date().toISOString().slice(0, 10);
-});
-document.getElementById('cancel-schedule').addEventListener('click', () => {
-  document.getElementById('schedule-form').classList.add('hidden');
-  document.getElementById('schedule-title').value = '';
-  document.getElementById('schedule-date').value = '';
-  document.getElementById('schedule-time').value = '';
-  document.getElementById('schedule-notes').value = '';
-});
-document.getElementById('save-schedule').addEventListener('click', async () => {
-  const title = document.getElementById('schedule-title').value.trim();
-  const date = document.getElementById('schedule-date').value;
-  const time = document.getElementById('schedule-time').value;
-  const notes = document.getElementById('schedule-notes').value.trim();
-  if (!title || !date) { alert('Title and date required'); return; }
+function scheduleCardHTML(s) {
+  return `
+    <div class="bg-amber-50 border border-amber-200 rounded-2xl shadow-sm p-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div class="font-semibold text-amber-900">${s.title}</div>
+          <div class="text-sm text-amber-700 mt-0.5">${s.time || 'All day'}</div>
+          ${s.notes ? `<div class="text-sm text-amber-800 mt-1">${s.notes}</div>` : ''}
+        </div>
+        <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-xs hover:underline shrink-0">Remove</button>
+      </div>
+    </div>`;
+}
+
+document.getElementById('driver-filter-date').addEventListener('change', renderDriverCombined);
+
+// Parse schedule text for driver
+function parseScheduleText(text) {
+  const result = { title: '', date: '', time: '', notes: '' };
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.length === 0) return result;
+
+  result.title = lines[0];
+  let remaining = lines.slice(1).join(' ');
+
+  const m = text.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (m) {
+    const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+    const day = m[1].padStart(2, '0');
+    const month = String(months[m[2].toLowerCase().slice(0,3)]).padStart(2, '0');
+    const year = m[3];
+    let hour = parseInt(m[4], 10);
+    const min = m[5];
+    const ampm = (m[6] || '').toUpperCase();
+    if (ampm === 'PM' && hour < 12) hour += 12;
+    if (ampm === 'AM' && hour === 12) hour = 0;
+    result.date = `${year}-${month}-${day}`;
+    result.time = `${String(hour).padStart(2,'0')}:${min}`;
+  }
+
+  result.notes = remaining;
+  return result;
+}
+
+document.getElementById('parse-schedule-btn').addEventListener('click', async () => {
+  const text = document.getElementById('paste-schedule-text').value.trim();
+  if (!text) { alert('Paste some text first'); return; }
+  const parsed = parseScheduleText(text);
+  if (!parsed.date) { alert('Could not find a date. Try format like "30 Dec 2026 14:30"'); return; }
+
   try {
-    await api('/schedules', { method: 'POST', body: JSON.stringify({ title, date, time, notes }) });
-    document.getElementById('cancel-schedule').click();
-    renderSchedules();
+    await api('/schedules', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: parsed.title || 'Personal',
+        date: parsed.date,
+        time: parsed.time || '',
+        notes: parsed.notes || ''
+      })
+    });
+    document.getElementById('paste-schedule-text').value = '';
+    renderDriverCombined();
+    alert('Schedule added!');
   } catch (e) { alert(e.message); }
 });
 
@@ -599,11 +662,40 @@ async function deleteSchedule(id) {
   if (!confirm('Remove this schedule item?')) return;
   try {
     await api(`/schedules/${id}`, { method: 'DELETE' });
-    renderSchedules();
+    renderDriverCombined();
   } catch (e) { alert(e.message); }
 }
 
 // Global
+async function copyJobCard(jobId) {
+  try {
+    const jobs = await api('/jobs?date=all');
+    const job = jobs.find(j => j.id === jobId);
+    if (!job) return;
+
+    let text = `Booking ID: ${job.booking_id}\n`;
+    text += `${formatDate(job.date)} ${job.time}\n\n`;
+    if (job.type === 'Arrival') {
+      text += `Arrival (${job.flight || ''})\n`;
+      if (job.dropoff) text += `Drop off: ${job.dropoff}\n`;
+    } else if (job.type === 'Departure') {
+      text += `Departure (${job.flight || ''})\n`;
+      if (job.pickup) text += `Pick up: ${job.pickup}\n`;
+    } else {
+      text += `${job.type}${job.flight ? ' (' + job.flight + ')' : ''}\n`;
+      if (job.pickup) text += `Pick up: ${job.pickup}\n`;
+      if (job.dropoff) text += `Drop off: ${job.dropoff}\n`;
+    }
+    text += `Guest: ${job.guest}`;
+    if (job.notes) text += `\n\nNotes: ${job.notes}`;
+
+    await navigator.clipboard.writeText(text);
+    alert('Job card copied! You can paste it into WhatsApp.');
+  } catch (e) {
+    alert('Could not copy. Try again.');
+  }
+}
+
 async function deleteJob(jobId) {
   if (!confirm('Delete this job permanently?')) return;
   try {
@@ -619,6 +711,7 @@ window.openEditJob = openEditJob;
 window.openOriginalCard = openOriginalCard;
 window.deleteJob = deleteJob;
 window.deleteSchedule = deleteSchedule;
+window.copyJobCard = copyJobCard;
 
 // Init - check if already logged in
 (async function init() {
