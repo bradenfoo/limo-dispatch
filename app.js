@@ -1,0 +1,636 @@
+// Limo Dispatch - Online Version
+const API = '/api';
+
+let currentUser = null;
+
+async function api(path, options = {}) {
+  const res = await fetch(API + path, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function formatDate(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00');
+  return d.toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function statusBadge(status) {
+  const map = {
+    pending: 'status-pending', accepted: 'status-accepted', enroute: 'status-enroute',
+    completed: 'status-completed', cancelled: 'status-cancelled'
+  };
+  const labels = {
+    pending: 'Pending', accepted: 'Accepted', enroute: 'En Route',
+    completed: 'Completed', cancelled: 'Cancelled'
+  };
+  return `<span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold ${map[status] || ''}">${labels[status] || status}</span>`;
+}
+
+function jobCardHTML(job, isAdmin = false) {
+  const driverName = job.driver_name || 'Unassigned';
+  let actions = '';
+
+  if (!isAdmin) {
+    // Drivers cannot accept/decline — jobs assigned by admin are already accepted
+    if (job.status === 'pending' || job.status === 'accepted') {
+      actions = `<div class="mt-4"><button onclick="updateStatus(${job.id}, 'enroute')" class="w-full bg-indigo-600 text-white py-2.5 rounded-xl text-sm font-medium">Start Trip (En Route)</button></div>`;
+    } else if (job.status === 'enroute') {
+      actions = `<div class="mt-4"><button onclick="updateStatus(${job.id}, 'completed')" class="w-full bg-green-600 text-white py-2.5 rounded-xl text-sm font-medium">Mark Completed</button></div>`;
+    }
+  } else {
+    actions = `<div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-500">
+      <span>Driver: <strong class="text-gray-800">${driverName}</strong></span>
+      <div class="flex items-center gap-2 flex-wrap">
+        <button onclick="openOriginalCard(${job.id})" class="text-green-600 hover:underline text-xs font-medium">View Card</button>
+        <button onclick="openEditJob(${job.id})" class="text-blue-600 hover:underline text-xs font-medium">Edit</button>
+        <button onclick="deleteJob(${job.id})" class="text-red-500 hover:underline text-xs font-medium">Delete</button>
+        <select onchange="adminChangeStatus(${job.id}, this.value)" class="text-xs border rounded-lg px-2 py-1">
+          <option value="pending" ${job.status==='pending'?'selected':''}>Pending</option>
+          <option value="accepted" ${job.status==='accepted'?'selected':''}>Accepted</option>
+          <option value="enroute" ${job.status==='enroute'?'selected':''}>En Route</option>
+          <option value="completed" ${job.status==='completed'?'selected':''}>Completed</option>
+          <option value="cancelled" ${job.status==='cancelled'?'selected':''}>Cancelled</option>
+        </select>
+      </div>
+    </div>`;
+  }
+
+  const typeLine = job.flight ? `${job.type} (${job.flight})` : job.type;
+
+  return `
+    <div class="job-card bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <div class="bg-brand-800 text-white px-4 py-3 flex items-center justify-between">
+        <div class="font-bold tracking-wide">${job.booking_id}</div>
+        ${statusBadge(job.status)}
+      </div>
+      <div class="p-4 space-y-2.5">
+        <div class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-gray-400 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          <div>
+            <div class="font-semibold text-gray-900">${formatDate(job.date)} · ${job.time}</div>
+            <div class="text-sm text-brand-700 font-medium">${typeLine}</div>
+          </div>
+        </div>
+        ${job.pickup ? `
+        <div class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-green-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <div>
+            <div class="text-xs text-gray-500 uppercase tracking-wide">Pick up</div>
+            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(job.pickup)}" target="_blank" rel="noopener" class="text-blue-600 hover:underline font-medium">${job.pickup}</a>
+          </div>
+        </div>` : ''}
+        ${job.dropoff ? `
+        <div class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-red-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <div>
+            <div class="text-xs text-gray-500 uppercase tracking-wide">Drop off</div>
+            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(job.dropoff)}" target="_blank" rel="noopener" class="text-blue-600 hover:underline font-medium">${job.dropoff}</a>
+          </div>
+        </div>` : ''}
+        <div class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-gray-400 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+          <div>
+            <div class="text-xs text-gray-500 uppercase tracking-wide">Guest</div>
+            <div class="text-gray-900 font-medium">${job.guest}</div>
+          </div>
+        </div>
+        ${job.notes ? `<div class="pt-2 border-t border-gray-100 text-sm text-gray-600"><span class="font-medium">Notes:</span> ${job.notes}</div>` : ''}
+        ${actions}
+      </div>
+    </div>`;
+}
+
+// ---------- Auth ----------
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('login-btn');
+  const err = document.getElementById('login-error');
+  btn.disabled = true;
+  btn.textContent = 'Signing in...';
+  err.classList.add('hidden');
+
+  try {
+    const user = await api('/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: document.getElementById('login-username').value.trim(),
+        password: document.getElementById('login-password').value
+      })
+    });
+    currentUser = user;
+    showApp(user);
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Sign In';
+  }
+});
+
+document.getElementById('logout-btn').addEventListener('click', async () => {
+  try { await api('/logout', { method: 'POST' }); } catch (_) {}
+  currentUser = null;
+  document.getElementById('app').classList.add('hidden');
+  document.getElementById('login-screen').classList.remove('hidden');
+  document.getElementById('login-form').reset();
+});
+
+function showApp(user) {
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  document.getElementById('header-title').textContent = user.name;
+  document.getElementById('header-subtitle').textContent = user.role === 'admin' ? 'Admin' : 'Driver';
+
+  if (user.role === 'admin') {
+    document.getElementById('admin-view').classList.remove('hidden');
+    document.getElementById('driver-view').classList.add('hidden');
+    switchAdminTab('jobs');
+  } else {
+    document.getElementById('admin-view').classList.add('hidden');
+    document.getElementById('driver-view').classList.remove('hidden');
+    renderDriverJobs();
+  }
+}
+
+// ---------- Admin Tabs ----------
+document.querySelectorAll('.admin-tab').forEach(btn => {
+  btn.addEventListener('click', () => switchAdminTab(btn.dataset.tab));
+});
+
+function switchAdminTab(tab) {
+  document.querySelectorAll('.admin-tab').forEach(b => {
+    b.classList.remove('bg-brand-600', 'text-white');
+    b.classList.add('bg-gray-200', 'text-gray-700');
+  });
+  const active = document.querySelector(`.admin-tab[data-tab="${tab}"]`);
+  if (active) {
+    active.classList.add('bg-brand-600', 'text-white');
+    active.classList.remove('bg-gray-200', 'text-gray-700');
+  }
+  document.getElementById('admin-jobs').classList.toggle('hidden', tab !== 'jobs');
+  document.getElementById('admin-create').classList.toggle('hidden', tab !== 'create');
+  document.getElementById('admin-drivers').classList.toggle('hidden', tab !== 'drivers');
+  if (tab === 'jobs') renderAdminJobs();
+  if (tab === 'drivers') renderDrivers();
+  if (tab === 'create') populateDriverSelect();
+}
+
+async function renderAdminJobs() {
+  const filter = document.getElementById('filter-date').value;
+  try {
+    const jobs = await api('/jobs?date=' + filter);
+    const container = document.getElementById('admin-jobs-list');
+    if (!jobs.length) {
+      container.innerHTML = `<p class="text-center text-gray-500 py-10">No jobs found</p>`;
+      return;
+    }
+    container.innerHTML = jobs.map(j => jobCardHTML(j, true)).join('');
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+document.getElementById('filter-date').addEventListener('change', renderAdminJobs);
+
+async function adminChangeStatus(jobId, status) {
+  try {
+    await api(`/jobs/${jobId}/status`, { method: 'PUT', body: JSON.stringify({ status }) });
+    renderAdminJobs();
+  } catch (e) { alert(e.message); }
+}
+
+async function updateStatus(jobId, status) {
+  try {
+    await api(`/jobs/${jobId}/status`, { method: 'PUT', body: JSON.stringify({ status }) });
+    renderDriverJobs();
+  } catch (e) { alert(e.message); }
+}
+
+async function populateDriverSelect() {
+  try {
+    const drivers = await api('/drivers');
+    const select = document.getElementById('driver-select');
+    select.innerHTML = drivers.map(d => `<option value="${d.id}">${d.name} (${d.username})</option>`).join('')
+      || '<option value="">No drivers yet</option>';
+  } catch (e) { console.error(e); }
+}
+
+// Parse pasted WhatsApp-style job card
+function parseJobCard(text) {
+  const result = {
+    booking_id: '',
+    date: '',
+    time: '',
+    type: 'Other',
+    flight: '',
+    pickup: '',
+    dropoff: '',
+    guest: '',
+    notes: ''
+  };
+
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+  for (const line of lines) {
+    // Booking ID
+    let m = line.match(/Booking\s*ID\s*[:\-]\s*(.+)/i);
+    if (m) { result.booking_id = m[1].trim(); continue; }
+
+    // Date + Time e.g. "30 Dec, 2026 23:30 PM" or "30 Dec 2026 23:30"
+    m = line.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+    if (m) {
+      const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+      const day = m[1].padStart(2, '0');
+      const month = String(months[m[2].toLowerCase().slice(0,3)]).padStart(2, '0');
+      const year = m[3];
+      let hour = parseInt(m[4], 10);
+      const min = m[5];
+      const ampm = (m[6] || '').toUpperCase();
+      if (ampm === 'PM' && hour < 12) hour += 12;
+      if (ampm === 'AM' && hour === 12) hour = 0;
+      result.date = `${year}-${month}-${day}`;
+      result.time = `${String(hour).padStart(2,'0')}:${min}`;
+      continue;
+    }
+
+    // Arrival / Departure with flight
+    m = line.match(/^(Arrival|Departure|Transfer|Other)\s*(?:\(([^)]+)\))?/i);
+    if (m) {
+      result.type = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+      if (m[2]) result.flight = m[2].trim();
+      continue;
+    }
+
+    // Pickup
+    m = line.match(/^(?:Pick\s*up|Pickup)\s*[:\-]\s*(.+)/i);
+    if (m) { result.pickup = m[1].trim(); continue; }
+
+    // Drop off
+    m = line.match(/^(?:Drop\s*off|Dropoff|Drop-off)\s*[:\-]\s*(.+)/i);
+    if (m) { result.dropoff = m[1].trim(); continue; }
+
+    // Guest
+    m = line.match(/^Guest\s*[:\-]\s*(.+)/i);
+    if (m) { result.guest = m[1].trim(); continue; }
+
+    // Notes
+    m = line.match(/^Notes?\s*[:\-]\s*(.+)/i);
+    if (m) { result.notes = m[1].trim(); continue; }
+  }
+
+  // For Arrival, if no pickup, default to Changi
+  if (result.type === 'Arrival' && !result.pickup) {
+    result.pickup = 'Changi Airport (Arrival Hall)';
+  }
+  // For Departure, if no dropoff, default to Changi
+  if (result.type === 'Departure' && !result.dropoff) {
+    result.dropoff = 'Changi Airport (Departure)';
+  }
+
+  return result;
+}
+
+document.getElementById('parse-job-btn').addEventListener('click', () => {
+  const text = document.getElementById('paste-job-text').value.trim();
+  if (!text) {
+    alert('Please paste the job card text first.');
+    return;
+  }
+  const parsed = parseJobCard(text);
+  const form = document.getElementById('create-job-form');
+
+  if (parsed.booking_id) form.booking_id.value = parsed.booking_id;
+  if (parsed.date) form.date.value = parsed.date;
+  if (parsed.time) form.time.value = parsed.time;
+  if (parsed.type) form.type.value = parsed.type;
+  if (parsed.flight) form.flight.value = parsed.flight;
+  if (parsed.pickup) form.pickup.value = parsed.pickup;
+  if (parsed.dropoff) form.dropoff.value = parsed.dropoff;
+  if (parsed.guest) form.guest.value = parsed.guest;
+  if (parsed.notes) form.notes.value = parsed.notes;
+
+  alert('Fields filled! Please check and select a driver, then click Create & Assign Job.');
+});
+
+document.getElementById('create-job-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const body = {
+    booking_id: form.booking_id.value,
+    date: form.date.value,
+    time: form.time.value,
+    type: form.type.value,
+    flight: form.flight.value,
+    pickup: form.pickup.value,
+    dropoff: form.dropoff.value,
+    guest: form.guest.value,
+    notes: form.notes.value,
+    driver_id: Number(form.driver_id.value) || null
+  };
+  try {
+    await api('/jobs', { method: 'POST', body: JSON.stringify(body) });
+    form.reset();
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    form.date.value = tomorrow;
+    alert('Job created and assigned!');
+    switchAdminTab('jobs');
+  } catch (ex) {
+    alert(ex.message);
+  }
+});
+
+// Drivers
+async function renderDrivers() {
+  try {
+    const drivers = await api('/drivers');
+    const container = document.getElementById('drivers-list');
+    if (!drivers.length) {
+      container.innerHTML = `<p class="text-center text-gray-500 py-8">No drivers yet.</p>`;
+      return;
+    }
+    container.innerHTML = drivers.map(d => `
+      <div class="bg-white rounded-xl shadow-sm p-4 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="font-semibold text-gray-900">${d.name}</div>
+          <div class="text-sm text-gray-500">@${d.username}</div>
+          ${d.phone ? `<div class="text-sm text-gray-600 mt-1">📞 ${d.phone}</div>` : ''}
+          ${d.plate ? `<div class="text-sm text-gray-600">🚗 ${d.plate}${d.vehicle_model ? ' · ' + d.vehicle_model : ''}</div>` : (d.vehicle_model ? `<div class="text-sm text-gray-600">🚗 ${d.vehicle_model}</div>` : '')}
+        </div>
+        <button onclick="deleteDriver(${d.id})" class="text-red-500 text-sm hover:underline shrink-0">Remove</button>
+      </div>
+    `).join('');
+  } catch (e) { console.error(e); }
+}
+
+document.getElementById('add-driver-btn').addEventListener('click', () => {
+  document.getElementById('add-driver-modal').classList.remove('hidden');
+});
+document.getElementById('cancel-add-driver').addEventListener('click', () => {
+  document.getElementById('add-driver-modal').classList.add('hidden');
+  document.getElementById('add-driver-form').reset();
+});
+
+document.getElementById('add-driver-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  try {
+    await api('/drivers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: form.name.value,
+        username: form.username.value,
+        password: form.password.value,
+        phone: form.phone.value,
+        plate: form.plate.value,
+        vehicle_model: form.vehicle_model.value
+      })
+    });
+    document.getElementById('add-driver-modal').classList.add('hidden');
+    form.reset();
+    renderDrivers();
+    populateDriverSelect();
+  } catch (ex) {
+    alert(ex.message);
+  }
+});
+
+async function deleteDriver(id) {
+  if (!confirm('Remove this driver?')) return;
+  try {
+    await api(`/drivers/${id}`, { method: 'DELETE' });
+    renderDrivers();
+    populateDriverSelect();
+  } catch (e) { alert(e.message); }
+}
+
+// Edit Job
+async function openEditJob(jobId) {
+  try {
+    const jobs = await api('/jobs?date=all');
+    const job = jobs.find(j => j.id === jobId);
+    if (!job) return;
+
+    const form = document.getElementById('edit-job-form');
+    form.job_id.value = job.id;
+    form.booking_id.value = job.booking_id;
+    form.date.value = job.date;
+    form.time.value = job.time;
+    form.type.value = job.type;
+    form.flight.value = job.flight || '';
+    form.pickup.value = job.pickup || '';
+    form.dropoff.value = job.dropoff || '';
+    form.guest.value = job.guest;
+    form.notes.value = job.notes || '';
+
+    const drivers = await api('/drivers');
+    const select = document.getElementById('edit-driver-select');
+    select.innerHTML = drivers.map(d =>
+      `<option value="${d.id}" ${d.id === job.driver_id ? 'selected' : ''}>${d.name} (${d.username})</option>`
+    ).join('');
+
+    document.getElementById('edit-job-modal').classList.remove('hidden');
+  } catch (e) { alert(e.message); }
+}
+
+document.getElementById('cancel-edit-job').addEventListener('click', () => {
+  document.getElementById('edit-job-modal').classList.add('hidden');
+});
+
+document.getElementById('edit-job-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const jobId = form.job_id.value;
+  const body = {
+    booking_id: form.booking_id.value,
+    date: form.date.value,
+    time: form.time.value,
+    type: form.type.value,
+    flight: form.flight.value,
+    pickup: form.pickup.value,
+    dropoff: form.dropoff.value,
+    guest: form.guest.value,
+    notes: form.notes.value,
+    driver_id: Number(form.driver_id.value) || null
+  };
+  try {
+    await api(`/jobs/${jobId}`, { method: 'PUT', body: JSON.stringify(body) });
+    document.getElementById('edit-job-modal').classList.add('hidden');
+    renderAdminJobs();
+    alert('Job updated!');
+  } catch (ex) { alert(ex.message); }
+});
+
+// Original Card
+async function openOriginalCard(jobId) {
+  try {
+    const jobs = await api('/jobs?date=all');
+    const job = jobs.find(j => j.id === jobId);
+    if (!job) return;
+
+    let text = `Booking ID: ${job.booking_id}\n`;
+    text += `${formatDate(job.date)} ${job.time}\n\n`;
+    if (job.type === 'Arrival') {
+      text += `Arrival (${job.flight || ''})\n`;
+      if (job.dropoff) text += `Drop off: ${job.dropoff}\n`;
+    } else if (job.type === 'Departure') {
+      text += `Departure (${job.flight || ''})\n`;
+      if (job.pickup) text += `Pick up: ${job.pickup}\n`;
+    } else {
+      text += `${job.type}${job.flight ? ' (' + job.flight + ')' : ''}\n`;
+      if (job.pickup) text += `Pick up: ${job.pickup}\n`;
+      if (job.dropoff) text += `Drop off: ${job.dropoff}\n`;
+    }
+    text += `Guest: ${job.guest}`;
+    if (job.notes) text += `\n\nNotes: ${job.notes}`;
+    text += `\n\nDriver: ${job.driver_name || 'Unassigned'}`;
+
+    document.getElementById('original-card-content').textContent = text;
+    document.getElementById('original-card-modal').classList.remove('hidden');
+    window._lastCardText = text;
+  } catch (e) { alert(e.message); }
+}
+
+document.getElementById('close-original-card').addEventListener('click', () => {
+  document.getElementById('original-card-modal').classList.add('hidden');
+});
+document.getElementById('close-original-card-2').addEventListener('click', () => {
+  document.getElementById('original-card-modal').classList.add('hidden');
+});
+document.getElementById('copy-card-btn').addEventListener('click', () => {
+  navigator.clipboard.writeText(window._lastCardText || '').then(() => {
+    const btn = document.getElementById('copy-card-btn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy to Clipboard', 1500);
+  });
+});
+
+// Driver view
+async function renderDriverJobs() {
+  const filter = document.getElementById('driver-filter-date').value;
+  try {
+    const jobs = await api('/jobs?date=' + filter);
+    const container = document.getElementById('driver-jobs-list');
+    const empty = document.getElementById('driver-empty');
+    if (!jobs.length) {
+      container.innerHTML = '';
+      empty.classList.remove('hidden');
+    } else {
+      empty.classList.add('hidden');
+      container.innerHTML = jobs.map(j => jobCardHTML(j, false)).join('');
+    }
+  } catch (e) { console.error(e); }
+}
+
+document.getElementById('driver-filter-date').addEventListener('change', renderDriverJobs);
+
+// Driver tabs: Jobs / Schedule
+document.getElementById('driver-tab-jobs').addEventListener('click', () => {
+  document.getElementById('driver-tab-jobs').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-brand-600 text-white';
+  document.getElementById('driver-tab-schedule').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-gray-200 text-gray-700';
+  document.getElementById('driver-jobs-section').classList.remove('hidden');
+  document.getElementById('driver-schedule-section').classList.add('hidden');
+  renderDriverJobs();
+});
+document.getElementById('driver-tab-schedule').addEventListener('click', () => {
+  document.getElementById('driver-tab-schedule').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-brand-600 text-white';
+  document.getElementById('driver-tab-jobs').className = 'driver-tab px-4 py-2 rounded-full text-sm font-medium bg-gray-200 text-gray-700';
+  document.getElementById('driver-jobs-section').classList.add('hidden');
+  document.getElementById('driver-schedule-section').classList.remove('hidden');
+  renderSchedules();
+});
+
+// Personal schedule
+async function renderSchedules() {
+  try {
+    const items = await api('/schedules');
+    const list = document.getElementById('schedule-list');
+    const empty = document.getElementById('schedule-empty');
+    if (!items.length) {
+      list.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+    list.innerHTML = items.map(s => `
+      <div class="bg-white rounded-xl shadow-sm p-4 flex items-start justify-between gap-3">
+        <div>
+          <div class="font-semibold text-gray-900">${s.title}</div>
+          <div class="text-sm text-gray-500 mt-0.5">${formatDate(s.date)}${s.time ? ' · ' + s.time : ''}</div>
+          ${s.notes ? `<div class="text-sm text-gray-600 mt-1">${s.notes}</div>` : ''}
+        </div>
+        <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-sm hover:underline shrink-0">Remove</button>
+      </div>
+    `).join('');
+  } catch (e) { console.error(e); }
+}
+
+document.getElementById('add-schedule-btn').addEventListener('click', () => {
+  document.getElementById('schedule-form').classList.remove('hidden');
+  const d = document.getElementById('schedule-date');
+  if (!d.value) d.value = new Date().toISOString().slice(0, 10);
+});
+document.getElementById('cancel-schedule').addEventListener('click', () => {
+  document.getElementById('schedule-form').classList.add('hidden');
+  document.getElementById('schedule-title').value = '';
+  document.getElementById('schedule-date').value = '';
+  document.getElementById('schedule-time').value = '';
+  document.getElementById('schedule-notes').value = '';
+});
+document.getElementById('save-schedule').addEventListener('click', async () => {
+  const title = document.getElementById('schedule-title').value.trim();
+  const date = document.getElementById('schedule-date').value;
+  const time = document.getElementById('schedule-time').value;
+  const notes = document.getElementById('schedule-notes').value.trim();
+  if (!title || !date) { alert('Title and date required'); return; }
+  try {
+    await api('/schedules', { method: 'POST', body: JSON.stringify({ title, date, time, notes }) });
+    document.getElementById('cancel-schedule').click();
+    renderSchedules();
+  } catch (e) { alert(e.message); }
+});
+
+async function deleteSchedule(id) {
+  if (!confirm('Remove this schedule item?')) return;
+  try {
+    await api(`/schedules/${id}`, { method: 'DELETE' });
+    renderSchedules();
+  } catch (e) { alert(e.message); }
+}
+
+// Global
+async function deleteJob(jobId) {
+  if (!confirm('Delete this job permanently?')) return;
+  try {
+    await api(`/jobs/${jobId}`, { method: 'DELETE' });
+    renderAdminJobs();
+  } catch (e) { alert(e.message); }
+}
+
+window.updateStatus = updateStatus;
+window.adminChangeStatus = adminChangeStatus;
+window.deleteDriver = deleteDriver;
+window.openEditJob = openEditJob;
+window.openOriginalCard = openOriginalCard;
+window.deleteJob = deleteJob;
+window.deleteSchedule = deleteSchedule;
+
+// Init - check if already logged in
+(async function init() {
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const dateInput = document.querySelector('#create-job-form input[name="date"]');
+  if (dateInput) dateInput.value = tomorrow;
+
+  try {
+    const user = await api('/me');
+    currentUser = user;
+    showApp(user);
+  } catch (_) {
+    // not logged in
+  }
+})();
