@@ -592,14 +592,45 @@ async function renderDriverCombined() {
   } catch (e) { console.error(e); }
 }
 
+function linkifyScheduleText(text) {
+  if (!text) return '';
+  // Escape HTML first
+  let html = text
+    .replace(/&/g, '&')
+    .replace(/</g, '<')
+    .replace(/>/g, '>');
+
+  // Flight numbers (e.g. SQ831, SQ 831, SQ-831)
+  html = html.replace(/\b([A-Z]{2}\s?-?\s?\d{2,4})\b/gi, (match) => {
+    const clean = match.replace(/\s|-/g, '').toUpperCase();
+    return `<a href="https://www.google.com/search?q=${encodeURIComponent(clean + ' flight status')}" target="_blank" rel="noopener" class="text-blue-600 underline">${match}</a>`;
+  });
+
+  // Addresses (look for lines or phrases that look like addresses)
+  // Simple heuristic: anything containing common address keywords or postal codes
+  html = html.replace(/((?:Pick Up|Dropoff|Drop off|Address|Blk|Block|Street|St|Road|Rd|Lane|Ln|Crescent|Cres|Drive|Dr|Avenue|Ave|View|Park|Bay|Woodleigh|Plantation|Changi)[^<\n]{5,80})/gi, (match) => {
+    const clean = match.replace(/<[^>]*>/g, '').trim();
+    if (clean.length < 8) return match;
+    return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clean)}" target="_blank" rel="noopener" class="text-blue-600 underline">${match}</a>`;
+  });
+
+  // Also catch Singapore postal codes like S(693129) or 693129
+  html = html.replace(/\b(S?\(?\d{6}\)?)\b/g, (match) => {
+    return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(match)}" target="_blank" rel="noopener" class="text-blue-600 underline">${match}</a>`;
+  });
+
+  return html;
+}
+
 function scheduleCardHTML(s) {
+  const notesHtml = s.notes ? linkifyScheduleText(s.notes) : '';
   return `
     <div class="bg-amber-50 border border-amber-200 rounded-2xl shadow-sm p-4">
       <div class="flex items-start justify-between gap-2">
         <div>
           <div class="font-semibold text-amber-900">${s.title}</div>
           <div class="text-sm text-amber-700 mt-0.5">${s.time || 'All day'}</div>
-          ${s.notes ? `<div class="text-sm text-amber-800 mt-1">${s.notes}</div>` : ''}
+          ${notesHtml ? `<div class="text-sm text-amber-800 mt-1 whitespace-pre-line">${notesHtml}</div>` : ''}
         </div>
         <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-xs hover:underline shrink-0">Remove</button>
       </div>
@@ -610,29 +641,35 @@ document.getElementById('driver-filter-date').addEventListener('change', renderD
 
 // Parse schedule text for driver
 function parseScheduleText(text) {
-  const result = { title: '', date: '', time: '', notes: '' };
+  const result = { title: 'Personal Schedule', date: '', time: '', notes: '' };
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   if (lines.length === 0) return result;
 
-  result.title = lines[0];
-  let remaining = lines.slice(1).join(' ');
+  // Try to find a good title (first line that is not a label)
+  const firstUseful = lines.find(l => !/^(date|time|pick|drop|number)/i.test(l));
+  if (firstUseful) result.title = firstUseful.slice(0, 60);
 
-  const m = text.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  // Date patterns: "Date: 31 Dec 2026" or "31 Dec 2026" or "31 Dec, 2026"
+  let m = text.match(/(?:Date\s*[:\-]?\s*)?(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})/i);
   if (m) {
     const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
     const day = m[1].padStart(2, '0');
     const month = String(months[m[2].toLowerCase().slice(0,3)]).padStart(2, '0');
     const year = m[3];
-    let hour = parseInt(m[4], 10);
-    const min = m[5];
-    const ampm = (m[6] || '').toUpperCase();
-    if (ampm === 'PM' && hour < 12) hour += 12;
-    if (ampm === 'AM' && hour === 12) hour = 0;
     result.date = `${year}-${month}-${day}`;
-    result.time = `${String(hour).padStart(2,'0')}:${min}`;
   }
 
-  result.notes = remaining;
+  // Time patterns: look for HH:MM anywhere
+  m = text.match(/(?:Time\s*[:\-]?\s*)?(?:.*?)(\d{1,2}):(\d{2})/i);
+  if (m) {
+    const hour = m[1].padStart(2, '0');
+    const min = m[2];
+    result.time = `${hour}:${min}`;
+  }
+
+  // Notes = the rest of the text (cleaned)
+  result.notes = text.replace(/\s+/g, ' ').trim();
+
   return result;
 }
 
@@ -640,7 +677,7 @@ document.getElementById('parse-schedule-btn').addEventListener('click', async ()
   const text = document.getElementById('paste-schedule-text').value.trim();
   if (!text) { alert('Paste some text first'); return; }
   const parsed = parseScheduleText(text);
-  if (!parsed.date) { alert('Could not find a date. Try format like "30 Dec 2026 14:30"'); return; }
+  if (!parsed.date) { alert('Could not find a date. Make sure it contains something like "31 Dec 2026"'); return; }
 
   try {
     await api('/schedules', {
