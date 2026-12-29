@@ -688,6 +688,7 @@ function scheduleCardHTML(s) {
         <div class="text-sm font-medium text-gray-900 mb-2">${s.time || 'All day'}</div>
         ${notesHtml}
         <div class="mt-3 flex gap-3">
+          <button onclick="reextractSchedule(${s.id})" class="text-green-600 text-xs hover:underline">Re-extract</button>
           <button onclick="editSchedule(${s.id})" class="text-blue-600 text-xs hover:underline">Edit</button>
           <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-xs hover:underline">Remove</button>
         </div>
@@ -746,15 +747,15 @@ function parseScheduleText(text) {
 
   // Structured notes
   const parts = [];
-  const pickup = clean.match(/(?:Pick-?up|Pickup)\s*[:\-]?\s*([^\n]+)/i);
-  const dropoff = clean.match(/(?:Drop-?off|Dropoff|Destination)\s*[:\-]?\s*([^\n]+)/i);
-  const guest = clean.match(/(?:Pax|Guest|Name)\s*[:\-]?\s*([^\n]+)/i);
-  const flight = clean.match(/(?:Flight)\s*[:\-]?\s*([A-Z0-9\- ]+)/i);
+  const pickup = clean.match(/(?:Pick-?up|Pickup|From)\s*[:\-]?\s*([^\n]+)/i);
+  const dropoff = clean.match(/(?:Drop-?off|Dropoff|Destination|To)\s*[:\-]?\s*([^\n]+)/i);
+  const guest = clean.match(/(?:Pax|Guest|Name|Passenger)\s*[:\-]?\s*([^\n]+)/i);
+  const flight = clean.match(/(?:Flight)\s*[:\-]?\s*([A-Z0-9\- ]+)/i) || clean.match(/\b([A-Z]{2}\d{2,4})\b/);
 
   if (pickup) parts.push('📍 Pick up: ' + pickup[1].trim());
   if (dropoff) parts.push('🏁 Drop off: ' + dropoff[1].trim());
   if (guest) parts.push('👤 Guest: ' + guest[1].trim());
-  if (flight) parts.push('✈️ Flight: ' + flight[1].trim());
+  if (flight) parts.push('✈️ Flight: ' + (flight[1] || flight[0]).trim());
 
   if (parts.length) {
     result.notes = '—— Extracted ——\n' + parts.join('\n') + '\n\n—— Original ——\n' + clean;
@@ -785,6 +786,30 @@ document.getElementById('parse-schedule-btn').addEventListener('click', async ()
     alert('Schedule added!');
   } catch (e) { alert(e.message); }
 });
+
+async function reextractSchedule(id) {
+  try {
+    const items = await api('/schedules');
+    const s = items.find(x => x.id === id);
+    if (!s) return;
+    // Use original notes if present, otherwise the full notes
+    const original = s.notes.includes('—— Original ——') 
+      ? s.notes.split('—— Original ——')[1].trim() 
+      : s.notes;
+    const parsed = parseScheduleText(original);
+    await api(`/schedules/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        title: parsed.title || s.title,
+        date: parsed.date || s.date,
+        time: parsed.time || s.time,
+        notes: parsed.notes
+      })
+    });
+    renderDriverCombined();
+    alert('Re-extracted!');
+  } catch (e) { alert(e.message); }
+}
 
 async function editSchedule(id) {
   try {
@@ -875,6 +900,7 @@ window.openOriginalCard = openOriginalCard;
 window.deleteJob = deleteJob;
 window.deleteSchedule = deleteSchedule;
 window.editSchedule = editSchedule;
+window.reextractSchedule = reextractSchedule;
 window.copyJobCard = copyJobCard;
 window.toggleDay = toggleDay;
 
