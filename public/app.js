@@ -587,7 +587,6 @@ async function renderDriverCombined() {
     empty.classList.add('hidden');
 
     const sortedDates = Object.keys(byDate).sort();
-    const today = new Date().toISOString().slice(0, 10);
     // Find the next date that has items (today or future)
     const nextDate = sortedDates.find(d => d >= today) || sortedDates[0];
 
