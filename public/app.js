@@ -668,7 +668,16 @@ function linkifyScheduleText(text) {
 }
 
 function scheduleCardHTML(s) {
-  const notesHtml = s.notes ? linkifyScheduleText(s.notes) : '';
+  let notesHtml = '';
+  if (s.notes) {
+    if (s.notes.includes('—— Extracted ——')) {
+      const [extracted, original] = s.notes.split('—— Original ——');
+      notesHtml = `<div class="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-3 text-sm">${linkifyScheduleText(extracted.replace('—— Extracted ——', '').trim())}</div>` +
+                  `<div class="text-sm text-gray-600 whitespace-pre-line">${linkifyScheduleText(original || '')}</div>`;
+    } else {
+      notesHtml = `<div class="text-sm text-gray-700 whitespace-pre-line">${linkifyScheduleText(s.notes)}</div>`;
+    }
+  }
   return `
     <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
       <div class="bg-blue-600 text-white px-4 py-2.5 flex items-center justify-between">
@@ -676,8 +685,8 @@ function scheduleCardHTML(s) {
         <span class="text-xs bg-white/20 px-2 py-0.5 rounded-full">Personal</span>
       </div>
       <div class="p-4">
-        <div class="text-sm font-medium text-gray-900">${s.time || 'All day'}</div>
-        ${notesHtml ? `<div class="text-sm text-gray-700 mt-2 whitespace-pre-line">${notesHtml}</div>` : ''}
+        <div class="text-sm font-medium text-gray-900 mb-2">${s.time || 'All day'}</div>
+        ${notesHtml}
         <div class="mt-3 flex gap-3">
           <button onclick="editSchedule(${s.id})" class="text-blue-600 text-xs hover:underline">Edit</button>
           <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-xs hover:underline">Remove</button>
@@ -742,12 +751,16 @@ function parseScheduleText(text) {
   const guest = clean.match(/(?:Pax|Guest|Name)\s*[:\-]?\s*([^\n]+)/i);
   const flight = clean.match(/(?:Flight)\s*[:\-]?\s*([A-Z0-9\- ]+)/i);
 
-  if (pickup) parts.push('Pick up: ' + pickup[1].trim());
-  if (dropoff) parts.push('Drop off: ' + dropoff[1].trim());
-  if (guest) parts.push('Guest: ' + guest[1].trim());
-  if (flight) parts.push('Flight: ' + flight[1].trim());
+  if (pickup) parts.push('📍 Pick up: ' + pickup[1].trim());
+  if (dropoff) parts.push('🏁 Drop off: ' + dropoff[1].trim());
+  if (guest) parts.push('👤 Guest: ' + guest[1].trim());
+  if (flight) parts.push('✈️ Flight: ' + flight[1].trim());
 
-  result.notes = parts.length ? parts.join('\n') + '\n\n---\n' + clean : clean;
+  if (parts.length) {
+    result.notes = '—— Extracted ——\n' + parts.join('\n') + '\n\n—— Original ——\n' + clean;
+  } else {
+    result.notes = clean;
+  }
   return result;
 }
 
