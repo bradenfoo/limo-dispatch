@@ -669,7 +669,7 @@ function linkifyScheduleText(text) {
 
 function scheduleCardHTML(s) {
   // Try to extract structured fields from notes
-  let pickup = '', dropoff = '', guest = '', flight = '', original = s.notes || '';
+  let pickup = '', dropoff = '', guest = '', flight = '', amount = '', paid = '', original = s.notes || '';
   if (s.notes && s.notes.includes('—— Extracted ——')) {
     const [extracted, orig] = s.notes.split('—— Original ——');
     original = (orig || '').trim();
@@ -679,6 +679,8 @@ function scheduleCardHTML(s) {
       if (l.includes('Drop off:')) dropoff = l.replace(/.*Drop off:\s*/, '').trim();
       if (l.includes('Guest:')) guest = l.replace(/.*Guest:\s*/, '').trim();
       if (l.includes('Flight:')) flight = l.replace(/.*Flight:\s*/, '').trim();
+      if (l.includes('Amount:')) amount = l.replace(/.*Amount:\s*/, '').trim();
+      if (l.includes('Payment:')) paid = l.replace(/.*Payment:\s*/, '').trim();
     });
   }
 
@@ -722,6 +724,14 @@ function scheduleCardHTML(s) {
           <div>
             <div class="text-xs text-gray-500 uppercase tracking-wide">Guest</div>
             <div class="text-gray-900 font-medium">${guest}</div>
+          </div>
+        </div>` : ''}
+        ${amount ? `
+        <div class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-green-600 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <div>
+            <div class="text-xs text-gray-500 uppercase tracking-wide">Amount</div>
+            <div class="text-gray-900 font-semibold">${amount} ${paid ? `<span class="ml-2 text-xs px-2 py-0.5 rounded-full ${paid.toLowerCase() === 'paid' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}">${paid}</span>` : ''}</div>
           </div>
         </div>` : ''}
         ${original ? `<div class="pt-2 border-t border-gray-100 text-sm text-gray-600 whitespace-pre-line">${linkifyScheduleText(original)}</div>` : ''}
@@ -859,6 +869,25 @@ async function editSchedule(id) {
     document.getElementById('edit-schedule-date').value = s.date || '';
     document.getElementById('edit-schedule-time').value = s.time || '';
     document.getElementById('edit-schedule-notes').value = s.notes || '';
+
+    // Extract current pickup/dropoff/amount/paid for the form
+    let pickup = '', dropoff = '', amount = '', paid = '';
+    if (s.notes && s.notes.includes('—— Extracted ——')) {
+      const extracted = s.notes.split('—— Original ——')[0];
+      const p = extracted.match(/Pick up:\s*([^\n]+)/);
+      const d = extracted.match(/Drop off:\s*([^\n]+)/);
+      const a = extracted.match(/Amount:\s*\$?\s*([^\n]+)/);
+      const pd = extracted.match(/Payment:\s*([^\n]+)/);
+      if (p) pickup = p[1].trim();
+      if (d) dropoff = d[1].trim();
+      if (a) amount = a[1].trim();
+      if (pd) paid = pd[1].trim().toLowerCase().includes('paid') && !pd[1].toLowerCase().includes('not') ? 'paid' : 'notpaid';
+    }
+    document.getElementById('edit-schedule-pickup').value = pickup;
+    document.getElementById('edit-schedule-dropoff').value = dropoff;
+    document.getElementById('edit-schedule-amount').value = amount;
+    document.getElementById('edit-schedule-paid').value = paid;
+
     document.getElementById('edit-schedule-modal').classList.remove('hidden');
   } catch (e) { alert(e.message); }
 }
@@ -872,8 +901,35 @@ document.getElementById('save-edit-schedule').addEventListener('click', async ()
   const title = document.getElementById('edit-schedule-title').value.trim();
   const date = document.getElementById('edit-schedule-date').value;
   const time = document.getElementById('edit-schedule-time').value;
-  const notes = document.getElementById('edit-schedule-notes').value.trim();
+  let notes = document.getElementById('edit-schedule-notes').value.trim();
+  const pickup = document.getElementById('edit-schedule-pickup').value.trim();
+  const dropoff = document.getElementById('edit-schedule-dropoff').value.trim();
+  const amount = document.getElementById('edit-schedule-amount').value.trim();
+  const paid = document.getElementById('edit-schedule-paid').value;
+
   if (!title || !date) { alert('Title and date required'); return; }
+
+  // Rebuild notes with updated pickup/dropoff/amount/paid
+  let original = notes;
+  if (notes.includes('—— Original ——')) {
+    original = notes.split('—— Original ——')[1].trim();
+  }
+  const parts = [];
+  if (pickup) parts.push('📍 Pick up: ' + pickup);
+  if (dropoff) parts.push('🏁 Drop off: ' + dropoff);
+  if (amount) parts.push('💰 Amount: $' + amount);
+  if (paid) parts.push('💳 Payment: ' + (paid === 'paid' ? 'Paid' : 'Not Paid'));
+  // Keep guest/flight if they existed
+  const oldExtracted = notes.includes('—— Extracted ——') ? notes.split('—— Original ——')[0] : '';
+  const guest = (oldExtracted.match(/Guest:\s*([^\n]+)/) || [])[1];
+  const flight = (oldExtracted.match(/Flight:\s*([^\n]+)/) || [])[1];
+  if (guest) parts.push('👤 Guest: ' + guest.trim());
+  if (flight) parts.push('✈️ Flight: ' + flight.trim());
+
+  if (parts.length) {
+    notes = '—— Extracted ——\n' + parts.join('\n') + '\n\n—— Original ——\n' + original;
+  }
+
   try {
     await api(`/schedules/${id}`, {
       method: 'PUT',
