@@ -684,55 +684,66 @@ function scheduleCardHTML(s) {
 
 document.getElementById('driver-filter-date').addEventListener('change', renderDriverCombined);
 
-// Parse schedule text for driver
+// Parse schedule text for driver — improved recognition
 function parseScheduleText(text) {
   const result = { title: 'Personal Schedule', date: '', time: '', notes: '' };
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  if (lines.length === 0) return result;
+  const clean = text.replace(/\*/g, '').trim();
 
-  // Title: booking ID style or Job ID or Pax
-  const booking = text.match(/\b([A-Z]{2,4}\d{5,8})\b/);
-  const jobId = text.match(/Job\s*ID\s*[:\-]\s*(\S+)/i);
-  const pax = text.match(/Pax\s*Name\s*[:\-]\s*(.+)/i);
-  if (booking) result.title = booking[1];
+  // Booking / Job ID
+  let m = clean.match(/\b([A-Z]{2,5}\d{4,10})\b/);
+  const jobId = clean.match(/Job\s*ID\s*[:\-]\s*(\S+)/i);
+  if (m) result.title = m[1];
   else if (jobId) result.title = 'Job ' + jobId[1];
-  else if (pax) result.title = pax[1].trim();
-  else {
-    const firstUseful = lines.find(l => !/^(date|time|pick|drop|number|job|pax|vehicle|flight|\*)/i.test(l));
-    if (firstUseful) result.title = firstUseful.slice(0, 60);
-  }
 
-  // Date: DD/MM/YYYY anywhere (including inside *JOB CARD 29/12/2026*)
-  let m = text.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  // Date
+  m = clean.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
   if (m) {
-    const day = m[1].padStart(2, '0');
-    const month = m[2].padStart(2, '0');
-    const year = m[3];
-    result.date = `${year}-${month}-${day}`;
+    result.date = `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
   } else {
-    m = text.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})/i);
+    m = clean.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})/i);
     if (m) {
       const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
-      const day = m[1].padStart(2, '0');
-      const month = String(months[m[2].toLowerCase().slice(0,3)]).padStart(2, '0');
-      const year = m[3];
-      result.date = `${year}-${month}-${day}`;
+      result.date = `${m[3]}-${String(months[m[2].toLowerCase().slice(0,3)]).padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+    } else {
+      // No year → use current year (e.g. "31 Dec")
+      m = clean.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*/i);
+      if (m) {
+        const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+        const year = new Date().getFullYear();
+        result.date = `${year}-${String(months[m[2].toLowerCase().slice(0,3)]).padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+      }
     }
   }
 
-  // Time: 1320HR, 13:20, 1320, etc.
-  m = text.match(/\b(\d{1,2}):(\d{2})\b/);
+  // Time
+  m = clean.match(/\b(\d{1,2}):(\d{2})\s*(AM|PM)?\b/i);
   if (m) {
-    result.time = `${m[1].padStart(2, '0')}:${m[2]}`;
+    let h = parseInt(m[1], 10);
+    const ampm = (m[3] || '').toUpperCase();
+    if (ampm === 'PM' && h < 12) h += 12;
+    if (ampm === 'AM' && h === 12) h = 0;
+    result.time = `${String(h).padStart(2,'0')}:${m[2]}`;
   } else {
-    m = text.match(/\b(\d{3,4})HR\b/i) || text.match(/\b(\d{4})\b/);
+    m = clean.match(/\b(\d{3,4})HR\b/i);
     if (m) {
-      let t = m[1].padStart(4, '0');
-      result.time = t.slice(0, 2) + ':' + t.slice(2);
+      const t = m[1].padStart(4, '0');
+      result.time = t.slice(0,2) + ':' + t.slice(2);
     }
   }
 
-  result.notes = text.replace(/\s+/g, ' ').trim();
+  // Structured notes
+  const parts = [];
+  const pickup = clean.match(/(?:Pick-?up|Pickup)\s*[:\-]?\s*([^\n]+)/i);
+  const dropoff = clean.match(/(?:Drop-?off|Dropoff|Destination)\s*[:\-]?\s*([^\n]+)/i);
+  const guest = clean.match(/(?:Pax|Guest|Name)\s*[:\-]?\s*([^\n]+)/i);
+  const flight = clean.match(/(?:Flight)\s*[:\-]?\s*([A-Z0-9\- ]+)/i);
+
+  if (pickup) parts.push('Pick up: ' + pickup[1].trim());
+  if (dropoff) parts.push('Drop off: ' + dropoff[1].trim());
+  if (guest) parts.push('Guest: ' + guest[1].trim());
+  if (flight) parts.push('Flight: ' + flight[1].trim());
+
+  result.notes = parts.length ? parts.join('\n') + '\n\n---\n' + clean : clean;
   return result;
 }
 
@@ -740,7 +751,7 @@ document.getElementById('parse-schedule-btn').addEventListener('click', async ()
   const text = document.getElementById('paste-schedule-text').value.trim();
   if (!text) { alert('Paste some text first'); return; }
   const parsed = parseScheduleText(text);
-  if (!parsed.date) { alert('Could not find a date. Try formats like "29/12/2026" or "31 Dec 2026"'); return; }
+  if (!parsed.date) { alert('Could not find a date. Try formats like "31 Dec", "29/12/2026" or "31 Dec 2026"'); return; }
 
   try {
     await api('/schedules', {
