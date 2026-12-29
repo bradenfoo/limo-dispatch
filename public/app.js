@@ -668,25 +668,63 @@ function linkifyScheduleText(text) {
 }
 
 function scheduleCardHTML(s) {
-  let notesHtml = '';
-  if (s.notes) {
-    if (s.notes.includes('—— Extracted ——')) {
-      const [extracted, original] = s.notes.split('—— Original ——');
-      notesHtml = `<div class="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-3 text-sm">${linkifyScheduleText(extracted.replace('—— Extracted ——', '').trim())}</div>` +
-                  `<div class="text-sm text-gray-600 whitespace-pre-line">${linkifyScheduleText(original || '')}</div>`;
-    } else {
-      notesHtml = `<div class="text-sm text-gray-700 whitespace-pre-line">${linkifyScheduleText(s.notes)}</div>`;
-    }
+  // Try to extract structured fields from notes
+  let pickup = '', dropoff = '', guest = '', flight = '', original = s.notes || '';
+  if (s.notes && s.notes.includes('—— Extracted ——')) {
+    const [extracted, orig] = s.notes.split('—— Original ——');
+    original = (orig || '').trim();
+    const lines = extracted.split('\n');
+    lines.forEach(l => {
+      if (l.includes('Pick up:')) pickup = l.replace(/.*Pick up:\s*/, '').trim();
+      if (l.includes('Drop off:')) dropoff = l.replace(/.*Drop off:\s*/, '').trim();
+      if (l.includes('Guest:')) guest = l.replace(/.*Guest:\s*/, '').trim();
+      if (l.includes('Flight:')) flight = l.replace(/.*Flight:\s*/, '').trim();
+    });
   }
+
+  const flightLink = flight 
+    ? `<a href="https://www.google.com/search?q=${encodeURIComponent(flight + ' flight status')}" target="_blank" rel="noopener" class="text-blue-600 underline">${flight}</a>`
+    : '';
+
   return `
-    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-      <div class="bg-blue-600 text-white px-4 py-2.5 flex items-center justify-between">
-        <div class="font-semibold">${s.title}</div>
+    <div class="job-card bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <div class="bg-blue-600 text-white px-4 py-3 flex items-center justify-between">
+        <div class="font-bold tracking-wide">${s.title}</div>
         <span class="text-xs bg-white/20 px-2 py-0.5 rounded-full">Personal</span>
       </div>
-      <div class="p-4">
-        <div class="text-sm font-medium text-gray-900 mb-2">${s.time || 'All day'}</div>
-        ${notesHtml}
+      <div class="p-4 space-y-2.5">
+        <div class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-gray-400 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          <div>
+            <div class="font-semibold text-gray-900">${formatDate(s.date)} · ${s.time || 'All day'}</div>
+            ${flightLink ? `<div class="text-sm text-brand-700 font-medium">Flight (${flightLink})</div>` : ''}
+          </div>
+        </div>
+        ${pickup ? `
+        <div class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-green-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <div>
+            <div class="text-xs text-gray-500 uppercase tracking-wide">Pick up</div>
+            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickup)}" target="_blank" rel="noopener" class="text-blue-600 hover:underline font-medium">${pickup}</a>
+          </div>
+        </div>` : ''}
+        ${dropoff ? `
+        <div class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-red-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <div>
+            <div class="text-xs text-gray-500 uppercase tracking-wide">Drop off</div>
+            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(dropoff)}" target="_blank" rel="noopener" class="text-blue-600 hover:underline font-medium">${dropoff}</a>
+          </div>
+        </div>` : ''}
+        ${guest ? `
+        <div class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-gray-400 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+          <div>
+            <div class="text-xs text-gray-500 uppercase tracking-wide">Guest</div>
+            <div class="text-gray-900 font-medium">${guest}</div>
+          </div>
+        </div>` : ''}
+        ${original ? `<div class="pt-2 border-t border-gray-100 text-sm text-gray-600 whitespace-pre-line">${linkifyScheduleText(original)}</div>` : ''}
         <div class="mt-3 flex gap-3">
           <button onclick="reextractSchedule(${s.id})" class="text-green-600 text-xs hover:underline">Re-extract</button>
           <button onclick="editSchedule(${s.id})" class="text-blue-600 text-xs hover:underline">Edit</button>
