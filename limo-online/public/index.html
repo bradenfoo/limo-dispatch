@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Limo Dispatch</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Limo Dispatch">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0f7ff', 100: '#e0effe', 500: '#3b82f6',
+              600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af', 900: '#1e3a8a'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    .status-pending { background: #fef3c7; color: #92400e; }
+    .status-accepted { background: #dbeafe; color: #1e40af; }
+    .status-enroute { background: #e0e7ff; color: #3730a3; }
+    .status-completed { background: #d1fae5; color: #065f46; }
+    .status-cancelled { background: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+
+  <!-- LOGIN -->
+  <div id="login-screen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-md p-8">
+      <div class="text-center mb-8">
+        <div class="w-16 h-16 bg-brand-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+          <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+          </svg>
+        </div>
+        <h1 class="text-2xl font-bold text-gray-900">Limo Dispatch</h1>
+        <p class="text-gray-500 mt-1">Online · Sign in to continue</p>
+      </div>
+      <div id="login-error" class="hidden mb-4 p-3 bg-red-50 text-red-700 rounded-lg text-sm"></div>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Username</label>
+          <input type="text" id="login-username" required
+            class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none"
+            placeholder="Enter username" autocomplete="username">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+          <input type="password" id="login-password" required
+            class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none"
+            placeholder="Enter password" autocomplete="current-password">
+        </div>
+        <button type="submit" id="login-btn"
+          class="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-3 rounded-xl transition">
+          Sign In
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- APP -->
+  <div id="app" class="hidden min-h-screen">
+    <header class="bg-brand-800 text-white sticky top-0 z-40 shadow">
+      <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 bg-white/20 rounded-lg flex items-center justify-center">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+            </svg>
+          </div>
+          <div>
+            <div class="font-semibold text-sm leading-tight" id="header-title">Limo Dispatch</div>
+            <div class="text-xs text-brand-100" id="header-subtitle">Admin</div>
+          </div>
+        </div>
+        <button id="logout-btn" class="text-sm bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition">Logout</button>
+      </div>
+    </header>
+
+    <!-- ADMIN VIEW -->
+    <div id="admin-view" class="hidden max-w-5xl mx-auto px-4 py-6">
+      <div class="flex gap-2 mb-6 overflow-x-auto pb-1">
+        <button data-tab="jobs" class="admin-tab px-4 py-2 rounded-full text-sm font-medium bg-brand-600 text-white whitespace-nowrap">Jobs</button>
+        <button data-tab="create" class="admin-tab px-4 py-2 rounded-full text-sm font-medium bg-gray-200 text-gray-700 whitespace-nowrap">+ New Job</button>
+        <button data-tab="drivers" class="admin-tab px-4 py-2 rounded-full text-sm font-medium bg-gray-200 text-gray-700 whitespace-nowrap">Drivers</button>
+      </div>
+
+      <div id="admin-jobs">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-lg font-semibold text-gray-900">All Jobs</h2>
+          <select id="filter-date" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5">
+            <option value="all">All dates</option>
+            <option value="today">Today</option>
+            <option value="tomorrow">Tomorrow</option>
+          </select>
+        </div>
+        <div id="admin-jobs-list" class="space-y-3"></div>
+      </div>
+
+      <div id="admin-create" class="hidden">
+        <h2 class="text-lg font-semibold text-gray-900 mb-4">Create New Job</h2>
+
+        <!-- Paste job card -->
+        <div class="bg-white rounded-2xl shadow p-5 mb-4">
+          <label class="block text-sm font-medium text-gray-700 mb-2">Paste Job Card (auto-fill)</label>
+          <textarea id="paste-job-text" rows="6" placeholder="Paste the job card here, e.g.&#10;&#10;SPP33300&#10;31 Dec, 2026 23:05 PM&#10;&#10;Arrival (SQ193)&#10;Drop off: 12 Woodleigh Lane, Singapore 357658&#10;Sng Ai Ling"
+            class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none text-sm font-mono"></textarea>
+          <button type="button" id="parse-job-btn" class="mt-3 w-full bg-gray-800 hover:bg-gray-900 text-white font-medium py-2.5 rounded-xl text-sm transition">
+            Auto-fill from pasted text
+          </button>
+        </div>
+
+        <form id="create-job-form" class="bg-white rounded-2xl shadow p-5 space-y-4">
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">Booking ID *</label>
+              <input type="text" name="booking_id" required placeholder="e.g. SPP85802"
+                class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">Date *</label>
+              <input type="date" name="date" required
+                class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none">
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">Time *</label>
+              <input type="time" name="time" required
+                class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">Type *</label>
+              <select name="type" required class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none">
+                <option value="Arrival">Arrival</option>
+                <option value="Departure">Departure</option>
+                <option value="Transfer">Transfer</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Flight Number</label>
+            <input type="text" name="flight" placeholder="e.g. SQ713"
+              class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Pickup Location</label>
+            <input type="text" name="pickup" placeholder="Address or Airport"
+              class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Drop-off Location</label>
+            <input type="text" name="dropoff" placeholder="Address or Airport"
+              class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Guest Name *</label>
+            <input type="text" name="guest" required placeholder="Passenger name"
+              class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Assign to Driver *</label>
+            <select name="driver_id" required id="driver-select"
+              class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none">
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+            <textarea name="notes" rows="2" placeholder="Special requests, luggage, etc."
+              class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none"></textarea>
+          </div>
+          <button type="submit" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-3 rounded-xl transition">
+            Create & Assign Job
+          </button>
+        </form>
+      </div>
+
+      <div id="admin-drivers" class="hidden">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-semibold text-gray-900">Drivers</h2>
+          <button id="add-driver-btn" class="bg-brand-600 text-white text-sm px-4 py-2 rounded-xl">+ Add Driver</button>
+        </div>
+        <div id="drivers-list" class="space-y-3"></div>
+      </div>
+    </div>
+
+    <!-- DRIVER VIEW -->
+    <div id="driver-view" class="hidden max-w-lg mx-auto px-4 py-6">
+      <!-- Driver vehicle info -->
+      <div id="driver-vehicle-info" class="bg-white rounded-2xl shadow p-4 mb-4 text-sm">
+        <div class="font-semibold text-gray-900 mb-1">My Vehicle</div>
+        <div id="driver-vehicle-details" class="text-gray-600">Loading...</div>
+      </div>
+
+      <div class="flex items-center justify-between mb-4 gap-2">
+        <h2 class="text-lg font-semibold text-gray-900">My Jobs & Schedule</h2>
+        <select id="driver-filter-date" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5">
+          <option value="all" selected>All</option>
+          <option value="today">Today</option>
+          <option value="tomorrow">Tomorrow</option>
+        </select>
+      </div>
+
+      <!-- Paste to add personal schedule -->
+      <div class="bg-white rounded-2xl shadow p-4 mb-4">
+        <label class="block text-sm font-medium text-gray-700 mb-2">Add Personal Schedule (paste text)</label>
+        <textarea id="paste-schedule-text" rows="4" placeholder="Paste text with date & time, e.g.&#10;Personal appointment&#10;30 Dec 2026 14:30&#10;Meet at office"
+          class="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-brand-500 outline-none text-sm font-mono"></textarea>
+        <button type="button" id="parse-schedule-btn" class="mt-2 w-full bg-gray-800 hover:bg-gray-900 text-white font-medium py-2 rounded-xl text-sm">
+          Auto-extract & Add
+        </button>
+      </div>
+
+      <!-- Combined list (calendar style by date) -->
+      <div id="driver-combined-list" class="space-y-6"></div>
+      <div id="driver-empty" class="hidden text-center py-16 text-gray-500">
+        <p>No jobs or schedule items yet</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Personal Schedule Modal -->
+  <div id="edit-schedule-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-md p-6">
+      <h3 class="text-lg font-semibold mb-4">Edit Personal Schedule</h3>
+      <input type="hidden" id="edit-schedule-id">
+      <div class="space-y-3">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Title</label>
+          <input type="text" id="edit-schedule-title" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Date</label>
+            <input type="date" id="edit-schedule-date" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Time</label>
+            <input type="time" id="edit-schedule-time" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Pick up</label>
+          <input type="text" id="edit-schedule-pickup" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Drop off</label>
+          <input type="text" id="edit-schedule-dropoff" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Amount $ (optional)</label>
+          <input type="text" id="edit-schedule-amount" placeholder="e.g. 80" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Payment</label>
+          <select id="edit-schedule-paid" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="">—</option>
+            <option value="paid">Paid</option>
+            <option value="notpaid">Not Paid</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+          <textarea id="edit-schedule-notes" rows="5" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-sm"></textarea>
+        </div>
+        <div class="flex gap-3 pt-2">
+          <button type="button" id="cancel-edit-schedule" class="flex-1 py-2.5 border rounded-xl">Cancel</button>
+          <button type="button" id="save-edit-schedule" class="flex-1 py-2.5 bg-brand-600 text-white rounded-xl">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Driver Modal -->
+  <div id="add-driver-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-md p-6">
+      <h3 class="text-lg font-semibold mb-4">Add New Driver</h3>
+      <form id="add-driver-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Full Name *</label>
+          <input type="text" name="name" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Username *</label>
+          <input type="text" name="username" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Password *</label>
+          <input type="text" name="password" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Phone Number</label>
+          <input type="text" name="phone" placeholder="e.g. 9123 4567" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Car Plate Number</label>
+          <input type="text" name="plate" placeholder="e.g. SBA1234A" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Vehicle Model</label>
+          <input type="text" name="vehicle_model" placeholder="e.g. Mercedes S-Class" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div class="flex gap-3 pt-2">
+          <button type="button" id="cancel-add-driver" class="flex-1 py-2.5 border rounded-xl">Cancel</button>
+          <button type="submit" class="flex-1 py-2.5 bg-brand-600 text-white rounded-xl">Add Driver</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Job Modal -->
+  <div id="edit-job-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl w-full max-w-lg p-6 my-8">
+      <h3 class="text-lg font-semibold mb-4">Edit Job</h3>
+      <form id="edit-job-form" class="space-y-4">
+        <input type="hidden" name="job_id" id="edit-job-id">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Booking ID *</label>
+            <input type="text" name="booking_id" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Date *</label>
+            <input type="date" name="date" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Time *</label>
+            <input type="time" name="time" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Type *</label>
+            <select name="type" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+              <option value="Arrival">Arrival</option>
+              <option value="Departure">Departure</option>
+              <option value="Transfer">Transfer</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Flight Number</label>
+          <input type="text" name="flight" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Pickup Location</label>
+          <input type="text" name="pickup" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Drop-off Location</label>
+          <input type="text" name="dropoff" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Guest Name *</label>
+          <input type="text" name="guest" required class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Assign to Driver *</label>
+          <select name="driver_id" required id="edit-driver-select" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500"></select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+          <textarea name="notes" rows="2" class="w-full px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+        </div>
+        <div class="flex gap-3 pt-2">
+          <button type="button" id="cancel-edit-job" class="flex-1 py-2.5 border rounded-xl">Cancel</button>
+          <button type="submit" class="flex-1 py-2.5 bg-brand-600 text-white rounded-xl font-medium">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Original Card Modal -->
+  <div id="original-card-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl w-full max-w-md p-6 my-8 shadow-xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-semibold">Job Card</h3>
+        <button id="close-original-card" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+      </div>
+      <div id="original-card-content" class="bg-gray-50 border border-gray-200 rounded-xl p-5 font-mono text-sm leading-relaxed whitespace-pre-wrap select-all"></div>
+      <div class="flex gap-3 mt-5">
+        <button id="copy-card-btn" class="flex-1 bg-green-600 hover:bg-green-700 text-white py-2.5 rounded-xl font-medium text-sm">Copy to Clipboard</button>
+        <button id="close-original-card-2" class="flex-1 border border-gray-300 py-2.5 rounded-xl text-sm">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').then(reg => {
+        reg.addEventListener('updatefound', () => {
+          const newWorker = reg.installing;
+          if (newWorker) {
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'activated') {
+                // New version ready — reload once
+                if (!sessionStorage.getItem('sw-updated')) {
+                  sessionStorage.setItem('sw-updated', '1');
+                  location.reload();
+                }
+              }
+            });
+          }
+        });
+      }).catch(() => {});
+    }
+  </script>
+</body>
+</html>
