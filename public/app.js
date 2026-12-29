@@ -590,15 +590,27 @@ async function renderDriverCombined() {
     container.innerHTML = sortedDates.map(date => {
       const dayItems = byDate[date];
       const dateLabel = formatDate(date);
+      const id = 'day-' + date.replace(/-/g, '');
       return `
         <div>
-          <div class="text-sm font-semibold text-brand-800 mb-2 px-1">${dateLabel}</div>
-          <div class="space-y-3">
+          <button onclick="toggleDay('${id}')" class="w-full flex items-center justify-between text-left mb-2 px-1 py-2 rounded-lg hover:bg-gray-100">
+            <span class="text-lg font-bold text-brand-800">${dateLabel}</span>
+            <svg id="${id}-icon" class="w-5 h-5 text-gray-500 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <div id="${id}" class="space-y-3">
             ${dayItems.map(item => item.kind === 'job' ? jobCardHTML(item, false) : scheduleCardHTML(item)).join('')}
           </div>
         </div>`;
     }).join('');
   } catch (e) { console.error(e); }
+}
+
+function toggleDay(id) {
+  const el = document.getElementById(id);
+  const icon = document.getElementById(id + '-icon');
+  if (!el) return;
+  const hidden = el.classList.toggle('hidden');
+  if (icon) icon.style.transform = hidden ? 'rotate(-90deg)' : '';
 }
 
 function linkifyScheduleText(text) {
@@ -836,6 +848,7 @@ window.deleteJob = deleteJob;
 window.deleteSchedule = deleteSchedule;
 window.editSchedule = editSchedule;
 window.copyJobCard = copyJobCard;
+window.toggleDay = toggleDay;
 
 // Init - check if already logged in
 (async function init() {
