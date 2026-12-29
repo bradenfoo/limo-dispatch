@@ -604,23 +604,42 @@ async function renderDriverCombined() {
 function linkifyScheduleText(text) {
   if (!text) return '';
 
-  // Escape HTML
   let html = text
     .replace(/&/g, '&')
     .replace(/</g, '<')
     .replace(/>/g, '>');
 
-  // Flight numbers only
+  // Flight numbers
   html = html.replace(/\b([A-Z]{2}\s?-?\s?\d{2,4})\b/gi, (m) => {
     const clean = m.replace(/[\s-]/g, '').toUpperCase();
     return `<a href="https://www.google.com/search?q=${encodeURIComponent(clean + ' flight status')}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
   });
 
-  // Clean address linking: only the part after the label
-  html = html.replace(/(Pick Up Address|Dropoff Address|Drop off Address)\s*[:\-]?\s*([^<\n]+)/gi, (full, label, addr) => {
-    const cleanAddr = addr.trim().replace(/\.$/, '');
-    if (cleanAddr.length < 6) return full;
-    const link = `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanAddr)}" target="_blank" rel="noopener" class="text-blue-600 underline">${cleanAddr}</a>`;
+  // Known places / addresses
+  const places = [
+    'Raffles Singapore Hotel',
+    'Raffles Hotel',
+    'Singapore Changi Airport',
+    'Changi Airport',
+    'Harbour Front Cruise Centre',
+    'Harbourfront Cruise Centre',
+    'Harbour Front Cruise Center',
+    'Fullerton Bay Hotel',
+    'M Hotel',
+    'Marina Bay Cruise Centre'
+  ];
+  for (const place of places) {
+    const re = new RegExp(place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    html = html.replace(re, (m) => {
+      return `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m)}" target="_blank" rel="noopener" class="text-blue-600 underline">${m}</a>`;
+    });
+  }
+
+  // Generic address after labels
+  html = html.replace(/(Pick-up|Pickup|Drop-off|Dropoff|Destination|Address)\s*[:\-]?\s*([^<\n,]{6,80})/gi, (full, label, addr) => {
+    const clean = addr.trim();
+    if (clean.length < 6) return full;
+    const link = `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clean)}" target="_blank" rel="noopener" class="text-blue-600 underline">${clean}</a>`;
     return label + ': ' + link;
   });
 
@@ -636,14 +655,15 @@ function scheduleCardHTML(s) {
   const notesHtml = s.notes ? linkifyScheduleText(s.notes) : '';
   return `
     <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-      <div class="bg-gray-700 text-white px-4 py-2.5 flex items-center justify-between">
+      <div class="bg-blue-600 text-white px-4 py-2.5 flex items-center justify-between">
         <div class="font-semibold">${s.title}</div>
         <span class="text-xs bg-white/20 px-2 py-0.5 rounded-full">Personal</span>
       </div>
       <div class="p-4">
         <div class="text-sm font-medium text-gray-900">${s.time || 'All day'}</div>
         ${notesHtml ? `<div class="text-sm text-gray-700 mt-2 whitespace-pre-line">${notesHtml}</div>` : ''}
-        <div class="mt-3">
+        <div class="mt-3 flex gap-3">
+          <button onclick="editSchedule(${s.id})" class="text-blue-600 text-xs hover:underline">Edit</button>
           <button onclick="deleteSchedule(${s.id})" class="text-red-500 text-xs hover:underline">Remove</button>
         </div>
       </div>
@@ -726,6 +746,41 @@ document.getElementById('parse-schedule-btn').addEventListener('click', async ()
   } catch (e) { alert(e.message); }
 });
 
+async function editSchedule(id) {
+  try {
+    const items = await api('/schedules');
+    const s = items.find(x => x.id === id);
+    if (!s) return;
+    document.getElementById('edit-schedule-id').value = s.id;
+    document.getElementById('edit-schedule-title').value = s.title || '';
+    document.getElementById('edit-schedule-date').value = s.date || '';
+    document.getElementById('edit-schedule-time').value = s.time || '';
+    document.getElementById('edit-schedule-notes').value = s.notes || '';
+    document.getElementById('edit-schedule-modal').classList.remove('hidden');
+  } catch (e) { alert(e.message); }
+}
+
+document.getElementById('cancel-edit-schedule').addEventListener('click', () => {
+  document.getElementById('edit-schedule-modal').classList.add('hidden');
+});
+
+document.getElementById('save-edit-schedule').addEventListener('click', async () => {
+  const id = document.getElementById('edit-schedule-id').value;
+  const title = document.getElementById('edit-schedule-title').value.trim();
+  const date = document.getElementById('edit-schedule-date').value;
+  const time = document.getElementById('edit-schedule-time').value;
+  const notes = document.getElementById('edit-schedule-notes').value.trim();
+  if (!title || !date) { alert('Title and date required'); return; }
+  try {
+    await api(`/schedules/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ title, date, time, notes })
+    });
+    document.getElementById('edit-schedule-modal').classList.add('hidden');
+    renderDriverCombined();
+  } catch (e) { alert(e.message); }
+});
+
 async function deleteSchedule(id) {
   if (!confirm('Remove this schedule item?')) return;
   try {
@@ -779,6 +834,7 @@ window.openEditJob = openEditJob;
 window.openOriginalCard = openOriginalCard;
 window.deleteJob = deleteJob;
 window.deleteSchedule = deleteSchedule;
+window.editSchedule = editSchedule;
 window.copyJobCard = copyJobCard;
 
 // Init - check if already logged in

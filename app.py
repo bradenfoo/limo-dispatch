@@ -522,6 +522,27 @@ def create_schedule():
     return jsonify(row), 201
 
 
+@app.route('/api/schedules/<int:sid>', methods=['PUT'])
+@login_required
+def update_schedule(sid):
+    if session['role'] != 'driver':
+        return jsonify({'error': 'Drivers only'}), 403
+    data = request.json or {}
+    title = (data.get('title') or '').strip()
+    date = data.get('date') or ''
+    if not title or not date:
+        return jsonify({'error': 'Title and date required'}), 400
+    conn = get_db()
+    c = conn.cursor()
+    c.execute(q('''UPDATE schedules SET title = ?, date = ?, time = ?, notes = ?
+                   WHERE id = ? AND driver_id = ?'''),
+              (title, date, (data.get('time') or '').strip() or None,
+               (data.get('notes') or '').strip() or None, sid, session['user_id']))
+    conn.commit()
+    conn.close()
+    return jsonify({'ok': True})
+
+
 @app.route('/api/schedules/<int:sid>', methods=['DELETE'])
 @login_required
 def delete_schedule(sid):
