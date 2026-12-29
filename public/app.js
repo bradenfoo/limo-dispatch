@@ -587,17 +587,22 @@ async function renderDriverCombined() {
     empty.classList.add('hidden');
 
     const sortedDates = Object.keys(byDate).sort();
+    const today = new Date().toISOString().slice(0, 10);
+    // Find the next date that has items (today or future)
+    const nextDate = sortedDates.find(d => d >= today) || sortedDates[0];
+
     container.innerHTML = sortedDates.map(date => {
       const dayItems = byDate[date];
       const dateLabel = formatDate(date);
       const id = 'day-' + date.replace(/-/g, '');
+      const isOpen = date === nextDate;
       return `
         <div>
           <button onclick="toggleDay('${id}')" class="w-full flex items-center justify-between text-left mb-2 px-1 py-2 rounded-lg hover:bg-gray-100">
             <span class="text-lg font-bold text-brand-800">${dateLabel}</span>
-            <svg id="${id}-icon" class="w-5 h-5 text-gray-500 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            <svg id="${id}-icon" class="w-5 h-5 text-gray-500 transform transition-transform" style="${isOpen ? '' : 'transform:rotate(-90deg)'}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
           </button>
-          <div id="${id}" class="space-y-3">
+          <div id="${id}" class="space-y-3 ${isOpen ? '' : 'hidden'}">
             ${dayItems.map(item => item.kind === 'job' ? jobCardHTML(item, false) : scheduleCardHTML(item)).join('')}
           </div>
         </div>`;
