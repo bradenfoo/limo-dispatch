@@ -658,25 +658,27 @@ function parseScheduleText(text) {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   if (lines.length === 0) return result;
 
-  // Title: prefer Job ID or Pax Name if present
+  // Title: booking ID style or Job ID or Pax
+  const booking = text.match(/\b([A-Z]{2,4}\d{5,8})\b/);
   const jobId = text.match(/Job\s*ID\s*[:\-]\s*(\S+)/i);
   const pax = text.match(/Pax\s*Name\s*[:\-]\s*(.+)/i);
-  if (jobId) result.title = 'Job ' + jobId[1];
+  if (booking) result.title = booking[1];
+  else if (jobId) result.title = 'Job ' + jobId[1];
   else if (pax) result.title = pax[1].trim();
   else {
-    const firstUseful = lines.find(l => !/^(date|time|pick|drop|number|job|pax|vehicle|flight)/i.test(l));
+    const firstUseful = lines.find(l => !/^(date|time|pick|drop|number|job|pax|vehicle|flight|\*)/i.test(l));
     if (firstUseful) result.title = firstUseful.slice(0, 60);
   }
 
-  // Date: DD/MM/YYYY or DD-MM-YYYY or "31 Dec 2026"
-  let m = text.match(/(?:Date\s*[:\-]?\s*)?(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/i);
+  // Date: DD/MM/YYYY anywhere (including inside *JOB CARD 29/12/2026*)
+  let m = text.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
   if (m) {
     const day = m[1].padStart(2, '0');
     const month = m[2].padStart(2, '0');
     const year = m[3];
     result.date = `${year}-${month}-${day}`;
   } else {
-    m = text.match(/(?:Date\s*[:\-]?\s*)?(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})/i);
+    m = text.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[,\s]+(\d{4})/i);
     if (m) {
       const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
       const day = m[1].padStart(2, '0');
@@ -686,10 +688,16 @@ function parseScheduleText(text) {
     }
   }
 
-  // Time
-  m = text.match(/(?:Time\s*[:\-]?\s*)(\d{1,2}):(\d{2})/i) || text.match(/\b(\d{1,2}):(\d{2})\b/);
+  // Time: 1320HR, 13:20, 1320, etc.
+  m = text.match(/\b(\d{1,2}):(\d{2})\b/);
   if (m) {
     result.time = `${m[1].padStart(2, '0')}:${m[2]}`;
+  } else {
+    m = text.match(/\b(\d{3,4})HR\b/i) || text.match(/\b(\d{4})\b/);
+    if (m) {
+      let t = m[1].padStart(4, '0');
+      result.time = t.slice(0, 2) + ':' + t.slice(2);
+    }
   }
 
   result.notes = text.replace(/\s+/g, ' ').trim();
